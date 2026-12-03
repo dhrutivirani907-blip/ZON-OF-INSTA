@@ -37,14 +37,10 @@ const ADS_TO_QUALIFY = 400;
 const AD_MIN_SECONDS = 15;
 
 const RANK_REWARDS = {
-  1: 500000000,
-  2: 400000000,
-  3: 300000000,
-  4: 200000000,
-  5: 100000000
+  1: 1000000000,
+  2: 750000000,
+  3: 500000000
 };
-
-const RANK_6_15_REWARD = 75000000;
 
 function randomId(length = 10) {
   return crypto
@@ -557,11 +553,7 @@ app.get("/api/leaderboard", requireUser, async (req, res) => {
 
       let reward = 0;
 
-      if (rank <= 5) {
-        reward = RANK_REWARDS[rank];
-      } else if (rank >= 6 && rank <= 15) {
-        reward = RANK_6_15_REWARD;
-      }
+      const reward = RANK_REWARDS[rank] || 0;
 
       return {
         rank,
