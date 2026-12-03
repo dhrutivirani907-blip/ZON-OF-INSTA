@@ -53,11 +53,47 @@ function randomId(length = 10) {
 }
 
 function createUserId() {
-  return "BD" + randomId(8);
+  return "BD" + randomId(16);
 }
 
 function createToken() {
   return crypto.randomBytes(32).toString("hex");
+}
+
+function normalizeEmail(value) {
+  return String(value || "").trim().toLowerCase();
+}
+
+function makePasswordHash(password) {
+  const salt = crypto.randomBytes(16).toString("hex");
+  const hash = crypto.scryptSync(String(password), salt, 64).toString("hex");
+  return `scrypt:${salt}:${hash}`;
+}
+
+function verifyPassword(password, stored) {
+  try {
+    const [scheme, salt, hash] = String(stored || "").split(":");
+    if (scheme !== "scrypt" || !salt || !hash) return false;
+    const actual = crypto.scryptSync(String(password), salt, 64);
+    const expected = Buffer.from(hash, "hex");
+    return expected.length === actual.length && crypto.timingSafeEqual(actual, expected);
+  } catch (_) {
+    return false;
+  }
+}
+
+function publicUser(row) {
+  return {
+    user_id: row.user_id,
+    email: row.email || null,
+    display_name: row.display_name || null,
+    balance: row.balance,
+    weekly_points: row.weekly_points,
+    weekly_ads: row.weekly_ads,
+    total_ads: row.total_ads,
+    qualified: row.qualified,
+    created_at: row.created_at
+  };
 }
 
 function normalizeAddress(address) {
@@ -119,6 +155,9 @@ async function initializeDatabase() {
       CREATE TABLE IF NOT EXISTS users (
         id SERIAL PRIMARY KEY,
         user_id VARCHAR(32) UNIQUE NOT NULL,
+        email VARCHAR(254) UNIQUE,
+        password_hash TEXT,
+        display_name VARCHAR(40),
         balance BIGINT NOT NULL DEFAULT 0,
         weekly_points INTEGER NOT NULL DEFAULT 0,
         weekly_ads INTEGER NOT NULL DEFAULT 0,
@@ -128,6 +167,11 @@ async function initializeDatabase() {
         updated_at TIMESTAMP DEFAULT NOW()
       );
     `);
+
+    await client.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS email VARCHAR(254)`);
+    await client.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash TEXT`);
+    await client.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS display_name VARCHAR(40)`);
+    await client.query(`CREATE UNIQUE INDEX IF NOT EXISTS users_email_unique_idx ON users (LOWER(email)) WHERE email IS NOT NULL`);
 
     await client.query(`
       CREATE TABLE IF NOT EXISTS withdrawals (
@@ -258,7 +302,9 @@ app.get("/api/health", async (req, res) => {
       app: "BABYDOGE Weekly Contest Backend",
       version: "1.1.0-safe",
       database: "connected",
-      userCreateRoute: "POST /api/user/create",
+      userCreateRoute: "POST /api/user/create (disabled)",
+      userSignupRoute: "POST /api/user/signup",
+      userLoginRoute: "POST /api/user/login",
       userMeRoute: "GET /api/user/me",
       adMinimumSeconds: AD_MIN_SECONDS
     });
@@ -304,83 +350,106 @@ app.get("/api/config", async (req, res) => {
    USER
 ========================= */
 
-app.post("/api/user/create", async (req, res) => {
+app.post("/api/user/signup", async (req, res) => {
+  const email = normalizeEmail(req.body.email);
+  const password = String(req.body.password || "");
+  const displayName = String(req.body.displayName || "").trim().slice(0, 40);
+
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return res.status(400).json({ success: false, message: "Enter a valid email address." });
+  }
+  if (password.length < 8 || password.length > 128) {
+    return res.status(400).json({ success: false, message: "Password must be 8 to 128 characters." });
+  }
+  if (!displayName) {
+    return res.status(400).json({ success: false, message: "Enter your display name." });
+  }
+
+  const client = await pool.connect();
   try {
-    let userId = String(req.body.userId || "").trim();
-
-    if (userId) {
-      const existing = await query(
-        `SELECT * FROM users WHERE user_id = $1`,
-        [userId]
-      );
-
-      if (existing.rows.length) {
-        const token = createToken();
-
-        await query(`INSERT INTO user_sessions (token, user_id) VALUES ($1, $2)`, [token, userId]);
-
-        return res.json({
-          success: true,
-          user: existing.rows[0],
-          token
-        });
-      }
-
-      return res.status(404).json({
-        success: false,
-        message: "Saved account was not found in the database. No new account was created."
-      });
+    await client.query("BEGIN");
+    const existing = await client.query("SELECT user_id FROM users WHERE LOWER(email) = $1 FOR UPDATE", [email]);
+    if (existing.rows.length) {
+      await client.query("ROLLBACK");
+      return res.status(409).json({ success: false, message: "An account with this email already exists. Please log in." });
     }
 
     let newUserId;
-
-    while (true) {
+    for (let attempt = 0; attempt < 8; attempt++) {
       newUserId = createUserId();
-
-      const exists = await query(
-        `SELECT id FROM users WHERE user_id = $1`,
-        [newUserId]
-      );
-
-      if (!exists.rows.length) break;
+      const collision = await client.query("SELECT 1 FROM users WHERE user_id = $1", [newUserId]);
+      if (!collision.rows.length) break;
+      newUserId = null;
     }
+    if (!newUserId) throw new Error("Could not generate a unique user ID. Please retry.");
 
-    const created = await query(`
-      INSERT INTO users (
-        user_id,
-        balance,
-        weekly_points,
-        weekly_ads,
-        total_ads,
-        qualified
-      )
-      VALUES ($1, 0, 0, 0, 0, false)
-      RETURNING *
-    `, [newUserId]);
-
+    const created = await client.query(`
+      INSERT INTO users (user_id, email, password_hash, display_name, balance, weekly_points, weekly_ads, total_ads, qualified)
+      VALUES ($1, $2, $3, $4, 0, 0, 0, 0, false)
+      RETURNING user_id, email, display_name, balance, weekly_points, weekly_ads, total_ads, qualified, created_at
+    `, [newUserId, email, makePasswordHash(password), displayName]);
     const token = createToken();
-
-    await query(`INSERT INTO user_sessions (token, user_id) VALUES ($1, $2)`, [token, newUserId]);
-
-    res.json({
-      success: true,
-      user: created.rows[0],
-      token
-    });
+    await client.query("INSERT INTO user_sessions (token, user_id) VALUES ($1, $2)", [token, newUserId]);
+    await client.query("COMMIT");
+    return res.json({ success: true, user: publicUser(created.rows[0]), token });
   } catch (error) {
-    console.error(error);
-
-    res.status(500).json({
-      success: false,
-      message: "Failed to create user"
-    });
+    await client.query("ROLLBACK");
+    if (error.code === "23505") return res.status(409).json({ success: false, message: "This email is already registered. Please log in." });
+    console.error("Signup error:", error);
+    return res.status(500).json({ success: false, message: "Could not create account. Please try again." });
+  } finally {
+    client.release();
   }
+});
+
+app.post("/api/user/login", async (req, res) => {
+  try {
+    const email = normalizeEmail(req.body.email);
+    const password = String(req.body.password || "");
+    const result = await query(`
+      SELECT user_id, email, password_hash, display_name, balance, weekly_points, weekly_ads, total_ads, qualified, created_at
+      FROM users WHERE LOWER(email) = $1 LIMIT 1
+    `, [email]);
+    if (!result.rows.length || !verifyPassword(password, result.rows[0].password_hash)) {
+      return res.status(401).json({ success: false, message: "Incorrect email or password." });
+    }
+    const user = result.rows[0];
+    const token = createToken();
+    await query("INSERT INTO user_sessions (token, user_id) VALUES ($1, $2)", [token, user.user_id]);
+    return res.json({ success: true, user: publicUser(user), token });
+  } catch (error) {
+    console.error("Login error:", error);
+    return res.status(500).json({ success: false, message: "Login service is temporarily unavailable." });
+  }
+});
+
+app.post("/api/user/secure-account", requireUser, async (req, res) => {
+  const email = normalizeEmail(req.body.email);
+  const password = String(req.body.password || "");
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ success: false, message: "Enter a valid email address." });
+  if (password.length < 8 || password.length > 128) return res.status(400).json({ success: false, message: "Password must be 8 to 128 characters." });
+  try {
+    const result = await query(`UPDATE users SET email = $1, password_hash = $2, updated_at = NOW() WHERE user_id = $3 AND (email IS NULL OR email = $1) RETURNING user_id, email`, [email, makePasswordHash(password), req.userId]);
+    if (!result.rows.length) return res.status(409).json({ success: false, message: "This email is already linked to another account." });
+    return res.json({ success: true, message: "Account recovery is now protected by your email and password." });
+  } catch (error) {
+    if (error.code === "23505") return res.status(409).json({ success: false, message: "This email is already linked to another account." });
+    console.error("Secure account error:", error);
+    return res.status(500).json({ success: false, message: "Could not secure account." });
+  }
+});
+
+app.post("/api/user/create", async (req, res) => {
+  return res.status(410).json({
+    success: false,
+    message: "Guest account creation is disabled. Please sign up or log in with your email and password."
+  });
 });
 
 app.get("/api/user/me", requireUser, async (req, res) => {
   try {
     const result = await query(
-      `SELECT * FROM users WHERE user_id = $1`,
+      `SELECT user_id, email, display_name, balance, weekly_points, weekly_ads, total_ads, qualified, created_at FROM users WHERE user_id = $1`,
       [req.userId]
     );
 
