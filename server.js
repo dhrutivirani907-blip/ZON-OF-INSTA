@@ -28,8 +28,6 @@ const pool = new Pool({
   }
 });
 
-const ADMIN_SESSIONS = new Map();
-const USER_SESSIONS = new Map();
 
 const WEEKLY_PRIZE_POOL = 2250000000;
 const MIN_WITHDRAWAL = 75000000;
@@ -161,6 +159,21 @@ async function initializeDatabase() {
     `);
 
     await client.query(`
+      CREATE TABLE IF NOT EXISTS user_sessions (
+        token VARCHAR(100) PRIMARY KEY,
+        user_id VARCHAR(32) NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+        created_at TIMESTAMP NOT NULL DEFAULT NOW()
+      );
+    `);
+
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS admin_sessions (
+        token VARCHAR(100) PRIMARY KEY,
+        created_at TIMESTAMP NOT NULL DEFAULT NOW()
+      );
+    `);
+
+    await client.query(`
       CREATE TABLE IF NOT EXISTS app_settings (
         id INTEGER PRIMARY KEY,
         countdown_text VARCHAR(100) NOT NULL DEFAULT '7 day left',
@@ -190,50 +203,47 @@ async function initializeDatabase() {
   }
 }
 
-function requireUser(req, res, next) {
-  const auth = req.headers.authorization || "";
-
-  if (!auth.startsWith("Bearer ")) {
-    return res.status(401).json({
-      success: false,
-      message: "Unauthorized"
-    });
+async function requireUser(req, res, next) {
+  try {
+    const auth = req.headers.authorization || "";
+    if (!auth.startsWith("Bearer ")) {
+      return res.status(401).json({ success: false, message: "Unauthorized" });
+    }
+    const token = auth.slice(7).trim();
+    const result = await query(
+      `SELECT user_id FROM user_sessions WHERE token = $1`,
+      [token]
+    );
+    if (!result.rows.length) {
+      return res.status(401).json({ success: false, message: "Session expired" });
+    }
+    req.userId = result.rows[0].user_id;
+    next();
+  } catch (error) {
+    console.error("User authentication error:", error);
+    res.status(500).json({ success: false, message: "Authentication service unavailable" });
   }
-
-  const token = auth.replace("Bearer ", "").trim();
-  const session = USER_SESSIONS.get(token);
-
-  if (!session) {
-    return res.status(401).json({
-      success: false,
-      message: "Session expired"
-    });
-  }
-
-  req.userId = session.userId;
-  next();
 }
 
-function requireAdmin(req, res, next) {
-  const auth = req.headers.authorization || "";
-
-  if (!auth.startsWith("Bearer ")) {
-    return res.status(401).json({
-      success: false,
-      message: "Admin login required"
-    });
+async function requireAdmin(req, res, next) {
+  try {
+    const auth = req.headers.authorization || "";
+    if (!auth.startsWith("Bearer ")) {
+      return res.status(401).json({ success: false, message: "Admin login required" });
+    }
+    const token = auth.slice(7).trim();
+    const result = await query(
+      `SELECT token FROM admin_sessions WHERE token = $1`,
+      [token]
+    );
+    if (!result.rows.length) {
+      return res.status(401).json({ success: false, message: "Invalid admin session" });
+    }
+    next();
+  } catch (error) {
+    console.error("Admin authentication error:", error);
+    res.status(500).json({ success: false, message: "Authentication service unavailable" });
   }
-
-  const token = auth.replace("Bearer ", "").trim();
-
-  if (!ADMIN_SESSIONS.has(token)) {
-    return res.status(401).json({
-      success: false,
-      message: "Invalid admin session"
-    });
-  }
-
-  next();
 }
 
 app.get("/", (req, res) => {
@@ -289,10 +299,7 @@ app.post("/api/user/create", async (req, res) => {
       if (existing.rows.length) {
         const token = createToken();
 
-        USER_SESSIONS.set(token, {
-          userId,
-          createdAt: Date.now()
-        });
+        await query(`INSERT INTO user_sessions (token, user_id) VALUES ($1, $2)`, [token, userId]);
 
         return res.json({
           success: true,
@@ -330,10 +337,7 @@ app.post("/api/user/create", async (req, res) => {
 
     const token = createToken();
 
-    USER_SESSIONS.set(token, {
-      userId: newUserId,
-      createdAt: Date.now()
-    });
+    await query(`INSERT INTO user_sessions (token, user_id) VALUES ($1, $2)`, [token, newUserId]);
 
     res.json({
       success: true,
@@ -559,9 +563,9 @@ app.get("/api/leaderboard", requireUser, async (req, res) => {
 
       return {
         rank,
-        userId: user.user_id,
-        points: user.weekly_points,
-        ads: user.weekly_ads,
+        user_id: user.user_id,
+        weekly_points: Number(user.weekly_points),
+        weekly_ads: Number(user.weekly_ads),
         qualified: user.qualified,
         reward
       };
@@ -737,9 +741,7 @@ app.post("/api/admin/login", async (req, res) => {
 
     const token = createToken();
 
-    ADMIN_SESSIONS.set(token, {
-      createdAt: Date.now()
-    });
+    await query(`INSERT INTO admin_sessions (token) VALUES ($1)`, [token]);
 
     res.json({
       success: true,
