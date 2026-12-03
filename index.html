@@ -828,28 +828,6 @@ button{
 
 <body>
 
-<div class="auth-screen" id="authScreen">
-  <div class="auth-card">
-    <div class="auth-brand">BABYDOGE WEEKLY</div>
-    <div class="auth-subtitle">Your account, points and rewards stay linked to your secure login.</div>
-    <div class="auth-tabs">
-      <button type="button" id="authSignupTab" class="active" onclick="setAuthMode('signup')">SIGN UP</button>
-      <button type="button" id="authLoginTab" onclick="setAuthMode('login')">LOG IN</button>
-    </div>
-    <div id="authNameWrap">
-      <label class="auth-field" for="authName">DISPLAY NAME</label>
-      <input class="auth-input" id="authName" maxlength="40" autocomplete="name" placeholder="Enter your name">
-    </div>
-    <label class="auth-field" for="authEmail">EMAIL ADDRESS</label>
-    <input class="auth-input" id="authEmail" type="email" maxlength="254" autocomplete="email" placeholder="Enter your email">
-    <label class="auth-field" for="authPassword">PASSWORD</label>
-    <input class="auth-input" id="authPassword" type="password" maxlength="128" autocomplete="current-password" placeholder="Minimum 8 characters">
-    <button type="button" class="auth-submit" id="authSubmit" onclick="submitAuth()">CREATE SECURE ACCOUNT</button>
-    <div class="auth-message" id="authMessage"></div>
-    <div class="auth-note">Keep your email and password safe. Your random User ID is permanent and is used on the leaderboard.</div>
-  </div>
-</div>
-
 <div class="loading" id="loading">
   <div class="loader-box">
     <div class="spinner"></div>
@@ -1478,7 +1456,6 @@ let token =
 let userId =
   localStorage.getItem("babydoge_user_id") || "";
 
-let authMode = "signup";
 
 let adminToken =
   sessionStorage.getItem("babydoge_admin_token") || "";
@@ -1749,66 +1726,14 @@ async function adminApi(
    INITIALIZE
 ================================= */
 
-function setAuthMode(mode){
-  authMode = ["login", "secure"].includes(mode) ? mode : "signup";
-  document.getElementById("authSignupTab").classList.toggle("active", authMode === "signup");
-  document.getElementById("authLoginTab").classList.toggle("active", authMode === "login");
-  document.querySelector(".auth-tabs").style.display = authMode === "secure" ? "none" : "flex";
-  document.getElementById("authNameWrap").style.display = authMode === "signup" ? "block" : "none";
-  document.getElementById("authSubmit").textContent = authMode === "signup" ? "CREATE SECURE ACCOUNT" : (authMode === "secure" ? "PROTECT EXISTING ACCOUNT" : "LOG IN SECURELY");
-  document.getElementById("authMessage").textContent = "";
-  document.getElementById("authPassword").autocomplete = authMode === "signup" ? "new-password" : "current-password";
-}
-
-function showAuthScreen(mode = "signup", message = ""){
-  setAuthMode(mode);
-  document.getElementById("authMessage").textContent = message;
-  document.getElementById("authScreen").classList.add("show");
-}
-
-async function submitAuth(){
-  const button = document.getElementById("authSubmit");
-  const message = document.getElementById("authMessage");
-  const email = document.getElementById("authEmail").value.trim();
-  const password = document.getElementById("authPassword").value;
-  const displayName = document.getElementById("authName").value.trim();
-  if (!email || !password || (authMode === "signup" && !displayName)) {
-    message.textContent = "Please fill in all required fields.";
-    return;
-  }
-  button.disabled = true;
-  button.textContent = "PLEASE WAIT...";
-  message.textContent = "";
-  try{
-    const endpoint = authMode === "signup" ? "/api/user/signup" : (authMode === "secure" ? "/api/user/secure-account" : "/api/user/login");
-    const headers = {"Content-Type":"application/json"};
-    if (authMode === "secure" && token) headers.Authorization = "Bearer " + token;
-    const response = await fetch(API + endpoint, {
-      method:"POST",
-      headers,
-      body:JSON.stringify(authMode === "signup" ? {email,password,displayName} : {email,password})
-    });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok || !data.success) throw new Error(data.message || "Authentication failed.");
-    if (authMode !== "secure") {
-      if (!data.token || !data.user) throw new Error("Invalid authentication response.");
-      token = data.token;
-      userId = data.user.user_id;
-      localStorage.setItem("babydoge_user_token", token);
-      localStorage.setItem("babydoge_user_id", userId);
-    }
-    document.getElementById("authScreen").classList.remove("show");
-    showLoading(true);
-    await loadUser();
-    await loadLeaderboard();
-    showToast(authMode === "signup" ? "Secure account created" : (authMode === "secure" ? "Account protected" : "Welcome back"));
-  }catch(error){
-    message.textContent = error.message || "Could not authenticate. Please try again.";
-  }finally{
-    button.disabled = false;
-    button.textContent = authMode === "signup" ? "CREATE SECURE ACCOUNT" : (authMode === "secure" ? "PROTECT EXISTING ACCOUNT" : "LOG IN SECURELY");
-    showLoading(false);
-  }
+async function getOrCreateDeviceKey(){
+  let key = localStorage.getItem("babydoge_device_key") || "";
+  if (/^[a-f0-9]{64}$/i.test(key)) return key.toLowerCase();
+  const bytes = new Uint8Array(32);
+  crypto.getRandomValues(bytes);
+  key = Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
+  localStorage.setItem("babydoge_device_key", key);
+  return key;
 }
 
 async function initialize(){
@@ -1819,32 +1744,34 @@ async function initialize(){
     const config = await configResponse.json();
     if (config.success) appConfig = { ...appConfig, ...config };
 
-    if (token) {
-      try {
-        const me = await api("/api/user/me");
-        if (me.success && me.user) {
-          userId = me.user.user_id;
-          localStorage.setItem("babydoge_user_id", userId);
-          if (!me.user.email) {
-            showAuthScreen("secure", "Protect this existing account with an email and password.");
-            return;
-          }
-          await loadUser();
-          await loadLeaderboard();
-          return;
-        }
-      } catch (error) {
-        console.info("Saved session expired; secure login is required.");
-      }
+    // A private random device credential silently restores an existing account,
+    // or creates one new random User ID on the first installation.
+    const deviceKey = await getOrCreateDeviceKey();
+    const response = await fetch(API + "/api/user/guest", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(token ? { Authorization: "Bearer " + token } : {})
+      },
+      body: JSON.stringify({ deviceKey })
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || !data.success || !data.token || !data.user) {
+      throw new Error(data.message || "Could not initialize your secure account.");
     }
 
-    token = "";
-    localStorage.removeItem("babydoge_user_token");
-    // Never restore an account using a public User ID and never silently create a replacement.
-    showAuthScreen(userId ? "login" : "signup");
+    token = data.token;
+    userId = data.user.user_id;
+    localStorage.setItem("babydoge_user_token", token);
+    localStorage.setItem("babydoge_user_id", userId);
+
+    await loadUser();
+    await loadLeaderboard();
+    if (data.restored) console.info("Existing account restored securely.");
+    else console.info("New anonymous account created.");
   } catch (error) {
     console.error("Initialization failed:", error);
-    showModal("Connection Error", error.message || "Could not connect to backend.", "!");
+    showModal("Connection Error", error.message || "Could not connect to backend. Please retry.", "!");
   } finally {
     showLoading(false);
   }
@@ -2934,20 +2861,10 @@ async function resetLeaderboard(){
 }
 
 function logoutUser(){
-
-  localStorage.removeItem(
-    "babydoge_user_token"
-  );
-
-  localStorage.removeItem(
-    "babydoge_user_id"
-  );
-
+  // Keep the private device key: the next initialization silently restores this account.
+  localStorage.removeItem("babydoge_user_token");
   token = "";
-  userId = "";
-
   location.reload();
-
 }
 
 /* =================================
