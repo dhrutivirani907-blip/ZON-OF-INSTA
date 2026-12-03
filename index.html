@@ -1899,14 +1899,19 @@ async function watchAd(){
     );
 
     const startedAt = Date.now();
+    const minimumWaitMs = Math.max(
+      15,
+      Number(result.minimumSeconds || appConfig.adMinimumSeconds || 15)
+    ) * 1000;
     let rewardClaimed = false;
+    let claimInProgress = false;
     let earlyReturnMessageShown = false;
     let timerId = null;
 
     const claimWhenReady = async () => {
-      if (rewardClaimed) return;
+      if (rewardClaimed || claimInProgress) return;
       const elapsed = Date.now() - startedAt;
-      const remaining = Math.max(0, 15000 - elapsed);
+      const remaining = Math.max(0, minimumWaitMs - elapsed);
 
       if (remaining > 0) {
         if (document.visibilityState === "visible" && !earlyReturnMessageShown) {
@@ -1921,7 +1926,9 @@ async function watchAd(){
       }
 
       rewardClaimed = true;
+      claimInProgress = true;
       if (timerId) clearInterval(timerId);
+      timerId = null;
       document.removeEventListener("visibilitychange", onVisibilityChange);
 
       try {
@@ -1949,8 +1956,11 @@ async function watchAd(){
         rewardClaimed = false;
         showModal("Claim Failed", error.message, "!");
         // Keep the claim flow alive so a temporary network/auth error can be retried.
+        document.removeEventListener("visibilitychange", onVisibilityChange);
         document.addEventListener("visibilitychange", onVisibilityChange);
         if (!timerId) timerId = setInterval(claimWhenReady, 1000);
+      } finally {
+        claimInProgress = false;
       }
     };
 
