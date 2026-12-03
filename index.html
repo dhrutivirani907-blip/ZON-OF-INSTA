@@ -973,9 +973,7 @@ button{
         🎯 <strong>Only the Top 3 qualified users receive rewards.</strong><br>
 
         🥇 1st: <strong>1,000,000,000 BABYDOGE</strong><br>
-
         🥈 2nd: <strong>750,000,000 BABYDOGE</strong><br>
-
         🥉 3rd: <strong>500,000,000 BABYDOGE</strong>
       </div>
 
@@ -998,7 +996,6 @@ button{
     </div>
 
     <div class="prize">
-
       <div class="prize-small">
         Top 3 Weekly Rewards
       </div>
@@ -1012,7 +1009,6 @@ button{
         🥈 2nd — <strong style="color:white;">750,000,000 BABYDOGE</strong><br>
         🥉 3rd — <strong style="color:white;">500,000,000 BABYDOGE</strong>
       </div>
-
     </div>
 
     <div class="table-card">
@@ -1027,9 +1023,6 @@ button{
       </div>
 
       <div id="leaderboardRows">
-        <div class="empty">
-          Loading leaderboard...
-        </div>
       </div>
 
     </div>
@@ -1049,46 +1042,68 @@ button{
     <div class="withdraw-card">
 
       <div class="label">
-        Amount
+        Available Balance
+      </div>
+
+      <div
+        class="profile-id"
+        id="withdrawBalance"
+      >
+        0
+      </div>
+
+      <div class="label">
+        Binance Wallet Address
+      </div>
+
+      <input
+        class="input"
+        id="walletAddress"
+        type="text"
+        placeholder="Enter Binance wallet address"
+        autocomplete="off"
+      >
+
+      <div class="label">
+        Withdrawal Amount
       </div>
 
       <input
         class="input"
         id="withdrawAmount"
         type="number"
-        placeholder="Enter BABYDOGE amount"
-      >
-
-      <div class="label">
-        BEP-20 Wallet Address
-      </div>
-
-      <input
-        class="input"
-        id="withdrawAddress"
-        type="text"
-        placeholder="Enter wallet address"
+        placeholder="Enter amount"
+        min="1"
       >
 
       <button
         class="watch-btn"
-        onclick="submitWithdrawal()"
+        onclick="requestWithdrawal()"
       >
         REQUEST WITHDRAWAL
       </button>
+
+      <div
+        class="notice"
+        id="withdrawNotice"
+      >
+        Minimum withdrawal:
+        <strong id="minimumWithdrawal">
+          75,000,000 BABYDOGE
+        </strong>
+        <br>
+        Withdrawal requests are processed by the admin.
+      </div>
 
     </div>
 
     <div class="withdraw-history">
 
-      <div class="page-title" style="font-size:14px;">
+      <div class="page-sub">
         Withdrawal History
       </div>
 
       <div id="withdrawHistory">
-        <div class="empty">
-          Loading...
-        </div>
       </div>
 
     </div>
@@ -1102,12 +1117,12 @@ button{
     </div>
 
     <div class="page-sub">
-      Your BABYDOGE account
+      Your account information
     </div>
 
     <div class="profile-card">
 
-      <div class="card-label">
+      <div class="label">
         User ID
       </div>
 
@@ -1115,18 +1130,25 @@ button{
         class="profile-id"
         id="profileUserId"
       >
-        —
+        -
       </div>
 
       <div class="profile-small">
-        Keep your user ID safe.
+        Your account is securely connected to the weekly contest.
       </div>
 
       <button
         class="secondary-btn"
-        onclick="openAdminLogin()"
+        onclick="showAdminLogin()"
       >
         Admin Panel
+      </button>
+
+      <button
+        class="secondary-btn"
+        onclick="logoutUser()"
+      >
+        Reset Local Session
       </button>
 
     </div>
@@ -1140,7 +1162,7 @@ button{
     </div>
 
     <div class="page-sub">
-      Manage the weekly contest
+      Manage BABYDOGE Weekly Contest
     </div>
 
     <div class="admin-card">
@@ -1149,30 +1171,32 @@ button{
 
         <div class="admin-stat">
           <span>Total Users</span>
-          <b id="adminUsers">
-            0
-          </b>
+          <b id="adminUsers">0</b>
         </div>
 
         <div class="admin-stat">
-          <span>Qualified Users</span>
-          <b id="adminQualified">
-            0
-          </b>
+          <span>Weekly Ads</span>
+          <b id="adminWeeklyAds">0</b>
         </div>
 
         <div class="admin-stat">
-          <span>Total Weekly Ads</span>
-          <b id="adminAds">
-            0
-          </b>
+          <span>Total Ads</span>
+          <b id="adminTotalAds">0</b>
         </div>
 
         <div class="admin-stat">
-          <span>Total Weekly Points</span>
-          <b id="adminPoints">
-            0
-          </b>
+          <span>Qualified</span>
+          <b id="adminQualified">0</b>
+        </div>
+
+        <div class="admin-stat">
+          <span>Pending Withdrawals</span>
+          <b id="adminPending">0</b>
+        </div>
+
+        <div class="admin-stat">
+          <span>Total Points</span>
+          <b id="adminPoints">0</b>
         </div>
 
       </div>
@@ -1181,21 +1205,28 @@ button{
 
         <button
           class="admin-tab active"
-          onclick="showAdminSection('users',this)"
+          onclick="adminTab('dashboard',this)"
+        >
+          Dashboard
+        </button>
+
+        <button
+          class="admin-tab"
+          onclick="adminTab('users',this)"
         >
           Users
         </button>
 
         <button
           class="admin-tab"
-          onclick="showAdminSection('withdrawals',this)"
+          onclick="adminTab('withdrawals',this)"
         >
           Withdrawals
         </button>
 
         <button
           class="admin-tab"
-          onclick="showAdminSection('settings',this)"
+          onclick="adminTab('settings',this)"
         >
           Settings
         </button>
@@ -1204,13 +1235,60 @@ button{
 
       <div
         class="admin-section active"
+        id="admin-dashboard"
+      >
+
+        <div class="notice">
+          <strong>Weekly Reward Distribution</strong><br><br>
+
+          🥇 1st Place:
+          <strong>1,000,000,000 BABYDOGE</strong><br>
+
+          🥈 2nd Place:
+          <strong>750,000,000 BABYDOGE</strong><br>
+
+          🥉 3rd Place:
+          <strong>500,000,000 BABYDOGE</strong><br><br>
+
+          Rank 4 and below:
+          <strong>0 BABYDOGE</strong>
+        </div>
+
+      </div>
+
+      <div
+        class="admin-section"
         id="admin-users"
       >
 
-        <div class="user-list" id="adminUserList">
-          <div class="empty">
-            Loading users...
-          </div>
+        <div class="label">
+          Add BABYDOGE Balance
+        </div>
+
+        <input
+          class="input"
+          id="balanceUserId"
+          placeholder="User ID"
+        >
+
+        <input
+          class="input"
+          id="balanceAmount"
+          type="number"
+          placeholder="Amount"
+        >
+
+        <button
+          class="secondary-btn"
+          onclick="addBalance()"
+        >
+          ADD BALANCE
+        </button>
+
+        <div
+          class="user-list"
+          id="adminUserList"
+        >
         </div>
 
       </div>
@@ -1224,9 +1302,6 @@ button{
           class="withdraw-list"
           id="adminWithdrawalList"
         >
-          <div class="empty">
-            Loading withdrawals...
-          </div>
         </div>
 
       </div>
@@ -1243,8 +1318,7 @@ button{
         <input
           class="input"
           id="countdownInput"
-          type="text"
-          placeholder="Example: 3 day left"
+          placeholder="7 day left"
         >
 
         <button
@@ -1255,8 +1329,7 @@ button{
         </button>
 
         <button
-          class="small-btn red"
-          style="width:100%;margin-top:9px;height:40px;"
+          class="secondary-btn"
           onclick="resetLeaderboard()"
         >
           RESET WEEKLY LEADERBOARD
@@ -1286,7 +1359,7 @@ button{
     id="nav-leaderboard"
     onclick="showScreen('leaderboard')"
   >
-    <span class="nav-icon">🏆</span>
+    <span class="nav-icon">♛</span>
     Leaderboard
   </button>
 
@@ -1301,39 +1374,44 @@ button{
 
 </div>
 
-<div class="modal" id="modal">
+<div
+  class="modal"
+  id="modal"
+  onclick="closeModal(event)"
+>
 
-  <div class="modal-box">
+  <div
+    class="modal-box"
+    onclick="event.stopPropagation()"
+  >
 
     <div
       class="modal-icon"
       id="modalIcon"
     >
-      !
+      ✓
     </div>
 
     <div
       class="modal-title"
       id="modalTitle"
     >
-      Notice
+      Message
     </div>
 
     <div
       class="modal-text"
       id="modalText"
     >
-      —
     </div>
 
     <div class="modal-actions">
 
       <button
         class="secondary-btn"
-        style="margin-top:0;"
-        onclick="closeModal()"
+        onclick="hideModal()"
       >
-        Close
+        CLOSE
       </button>
 
     </div>
@@ -1342,52 +1420,36 @@ button{
 
 </div>
 
-<div class="toast" id="toast">
-  —
+<div
+  class="toast"
+  id="toast"
+>
 </div>
 
 <script>
+/* =================================
+   CONFIG
+================================= */
 
 const API =
-  window.location.hostname === "localhost"
-    ? "http://localhost:3000"
-    : "";
+  "https://zon-of-insta-1.onrender.com";
 
 let token =
-  localStorage.getItem(
-    "babydoge_user_token"
-  ) || "";
+  localStorage.getItem("babydoge_user_token") || "";
 
 let userId =
-  localStorage.getItem(
-    "babydoge_user_id"
-  ) || "";
+  localStorage.getItem("babydoge_user_id") || "";
 
 let adminToken =
-  localStorage.getItem(
-    "babydoge_admin_token"
-  ) || "";
+  sessionStorage.getItem("babydoge_admin_token") || "";
 
 let appConfig = {
-
-  weeklyPrizePool:
-    2250000000,
-
-  minWithdrawal:
-    75000000,
-
-  adsToQualify:
-    400,
-
-  adMinSeconds:
-    15,
-
-  countdownText:
-    "7 day left",
-
-  adDirectLink:
-    ""
-
+  adDirectLink: "",
+  adMinimumSeconds: 15,
+  minWithdrawal: 75000000,
+  weeklyPrizePool: 2250000000,
+  adsToQualify: 400,
+  countdownText: "7 day left"
 };
 
 /* =================================
@@ -1396,64 +1458,44 @@ let appConfig = {
 
 function formatNumber(value){
 
-  const number =
-    Number(value || 0);
+  return Number(value || 0)
+    .toLocaleString("en-US");
 
-  return number.toLocaleString(
-    "en-US"
-  );
 }
 
 function escapeHtml(value){
 
   return String(value ?? "")
-    .replaceAll("&","&amp;")
-    .replaceAll("<","&lt;")
-    .replaceAll(">","&gt;")
-    .replaceAll('"',"&quot;")
-    .replaceAll("'","&#039;");
-}
+    .replace(/&/g,"&amp;")
+    .replace(/</g,"&lt;")
+    .replace(/>/g,"&gt;")
+    .replace(/"/g,"&quot;")
+    .replace(/'/g,"&#039;");
 
-function rewardText(amount){
-
-  const value =
-    Number(amount || 0);
-
-  if (value <= 0){
-    return "—";
-  }
-
-  return formatNumber(value)
-    + " BABYDOGE";
 }
 
 function showLoading(show){
 
-  const element =
-    document.getElementById(
-      "loading"
-    );
+  const el =
+    document.getElementById("loading");
 
   if (show){
-    element.classList.add("show");
+    el.classList.add("show");
   }else{
-    element.classList.remove("show");
+    el.classList.remove("show");
   }
+
 }
 
 function toast(message){
 
-  const element =
-    document.getElementById(
-      "toast"
-    );
+  const el =
+    document.getElementById("toast");
 
-  element.textContent =
+  el.textContent =
     message;
 
-  element.classList.add(
-    "show"
-  );
+  el.classList.add("show");
 
   clearTimeout(
     window.__toastTimer
@@ -1461,17 +1503,14 @@ function toast(message){
 
   window.__toastTimer =
     setTimeout(() => {
-
-      element.classList.remove(
-        "show"
-      );
-
+      el.classList.remove("show");
     },2500);
+
 }
 
 function showModal(
   title,
-  message,
+  text,
   icon = "!"
 ){
 
@@ -1483,7 +1522,7 @@ function showModal(
   document.getElementById(
     "modalText"
   ).textContent =
-    message;
+    text;
 
   document.getElementById(
     "modalIcon"
@@ -1492,47 +1531,47 @@ function showModal(
 
   document.getElementById(
     "modal"
-  ).classList.add(
-    "show"
-  );
+  ).classList.add("show");
+
 }
 
-function closeModal(){
+function hideModal(){
 
   document.getElementById(
     "modal"
-  ).classList.remove(
-    "show"
-  );
+  ).classList.remove("show");
+
+}
+
+function closeModal(event){
+
+  if (
+    event.target.id === "modal"
+  ){
+    hideModal();
+  }
+
 }
 
 function showScreen(screen){
 
   document
     .querySelectorAll(".screen")
-    .forEach(el => {
-      el.classList.remove(
-        "active"
-      );
-    });
+    .forEach(el =>
+      el.classList.remove("active")
+    );
 
   const target =
-    document.getElementById(
-      screen
-    );
+    document.getElementById(screen);
 
   if (target){
-    target.classList.add(
-      "active"
-    );
+    target.classList.add("active");
   }
 
   document
     .querySelectorAll(".nav-btn")
     .forEach(el =>
-      el.classList.remove(
-        "active"
-      )
+      el.classList.remove("active")
     );
 
   const nav =
@@ -1541,9 +1580,7 @@ function showScreen(screen){
     );
 
   if (nav){
-    nav.classList.add(
-      "active"
-    );
+    nav.classList.add("active");
   }
 
   window.scrollTo({
@@ -1557,66 +1594,29 @@ function showScreen(screen){
 
   if (screen === "withdraw"){
     loadWithdrawals();
+    updateWithdrawUI();
   }
 
   if (screen === "profile"){
     loadUser();
   }
 
-  if (screen === "admin"){
-    loadAdmin();
-  }
 }
 
-function showAdminSection(
-  section,
-  button
-){
+function updateWithdrawUI(){
 
-  document
-    .querySelectorAll(
-      ".admin-section"
-    )
-    .forEach(el =>
-      el.classList.remove(
-        "active"
-      )
-    );
-
-  document
-    .querySelectorAll(
-      ".admin-tab"
-    )
-    .forEach(el =>
-      el.classList.remove(
-        "active"
-      )
-    );
-
-  const target =
+  document.getElementById(
+    "withdrawBalance"
+  ).textContent =
     document.getElementById(
-      "admin-" + section
-    );
+      "balance"
+    ).textContent || "0";
 
-  if (target){
-    target.classList.add(
-      "active"
-    );
-  }
+  document.getElementById(
+    "minimumWithdrawal"
+  ).textContent =
+    `${formatNumber(appConfig.minWithdrawal)} BABYDOGE`;
 
-  if (button){
-    button.classList.add(
-      "active"
-    );
-  }
-
-  if (section === "users"){
-    loadAdminUsers();
-  }
-
-  if (section === "withdrawals"){
-    loadAdminWithdrawals();
-  }
 }
 
 /* =================================
@@ -1637,34 +1637,31 @@ async function api(
 
     headers.Authorization =
       "Bearer " + token;
+
   }
 
   const response =
-    await fetch(
-      API + path,
-      {
-        ...options,
-        headers
-      }
-    );
+    await fetch(API + path,{
+      ...options,
+      headers
+    });
 
   const data =
-    await response.json()
-      .catch(() => ({
-        success:false,
-        message:
-          "Invalid server response"
-      }));
+    await response.json().catch(() => ({
+      success:false,
+      message:"Invalid server response"
+    }));
 
   if (!response.ok){
 
     throw new Error(
-      data.message ||
-      "Request failed"
+      data.message || "Request failed"
     );
+
   }
 
   return data;
+
 }
 
 async function adminApi(
@@ -1681,34 +1678,31 @@ async function adminApi(
 
     headers.Authorization =
       "Bearer " + adminToken;
+
   }
 
   const response =
-    await fetch(
-      API + path,
-      {
-        ...options,
-        headers
-      }
-    );
+    await fetch(API + path,{
+      ...options,
+      headers
+    });
 
   const data =
-    await response.json()
-      .catch(() => ({
-        success:false,
-        message:
-          "Invalid response"
-      }));
+    await response.json().catch(() => ({
+      success:false,
+      message:"Invalid response"
+    }));
 
   if (!response.ok){
 
     throw new Error(
-      data.message ||
-      "Admin request failed"
+      data.message || "Admin request failed"
     );
+
   }
 
   return data;
+
 }
 
 /* =================================
@@ -1746,11 +1740,9 @@ async function initialize(){
           {
             method:"POST",
             headers:{
-              "Content-Type":
-                "application/json"
+              "Content-Type":"application/json"
             },
-            body:
-              JSON.stringify({})
+            body:JSON.stringify({})
           }
         );
 
@@ -1763,6 +1755,7 @@ async function initialize(){
           data.message ||
           "Could not create user"
         );
+
       }
 
       token =
@@ -1793,18 +1786,13 @@ async function initialize(){
         throw new Error(
           "Session expired"
         );
+
       }
 
       userId =
         result.user.user_id;
 
     }
-
-    document.getElementById(
-      "countdown"
-    ).textContent =
-      appConfig.countdownText ||
-      "7 day left";
 
     await loadUser();
 
@@ -1824,6 +1812,7 @@ async function initialize(){
     showLoading(false);
 
   }
+
 }
 
 /* =================================
@@ -1869,10 +1858,7 @@ async function loadUser(){
     const percentage =
       Math.min(
         100,
-        (
-          Number(user.weekly_ads) /
-          400
-        ) * 100
+        (Number(user.weekly_ads) / 400) * 100
       );
 
     document.getElementById(
@@ -1885,11 +1871,14 @@ async function loadUser(){
     ).textContent =
       user.user_id;
 
+    updateWithdrawUI();
+
   }catch(error){
 
     console.error(error);
 
   }
+
 }
 
 /* =================================
@@ -1909,6 +1898,7 @@ async function watchAd(){
       );
 
       return;
+
     }
 
     const result =
@@ -1924,6 +1914,7 @@ async function watchAd(){
       throw new Error(
         result.message
       );
+
     }
 
     const sessionToken =
@@ -1947,74 +1938,69 @@ async function watchAd(){
       Date.now();
 
     const check =
-      setInterval(
-        async () => {
+      setInterval(async () => {
 
-          const elapsed =
-            Math.floor(
-              (
-                Date.now() -
-                startedAt
-              ) / 1000
-            );
+        if (
+          Date.now() -
+          startedAt >=
+          15000
+        ){
 
-          if (
-            elapsed >=
-            15
-          ){
+          clearInterval(check);
 
-            clearInterval(
-              check
-            );
+          try{
 
-            try{
+            const claim =
+              await api(
+                "/api/ad/claim",
+                {
+                  method:"POST",
+                  body:JSON.stringify({
+                    sessionToken
+                  })
+                }
+              );
 
-              const claim =
-                await api(
-                  "/api/ad/claim",
-                  {
-                    method:"POST",
-                    body:
-                      JSON.stringify({
-                        sessionToken
-                      })
-                  }
-                );
+            if (!claim.success){
 
-              if (
-                claim.success
-              ){
-
-                showModal(
-                  "Reward Added",
-                  "+1 weekly point has been added.",
-                  "✓"
-                );
-
-                await loadUser();
-
-              }else{
-
-                throw new Error(
-                  claim.message
-                );
-              }
-
-            }catch(error){
-
-              showModal(
-                "Claim Failed",
-                error.message,
-                "!"
+              throw new Error(
+                claim.message
               );
 
             }
 
+            showModal(
+              "Reward Added",
+              "+1 weekly point has been added successfully.",
+              "✓"
+            );
+
+            await loadUser();
+
+            if (
+              document
+                .getElementById("leaderboard")
+                .classList
+                .contains("active")
+            ){
+
+              await loadLeaderboard();
+
+            }
+
+          }catch(error){
+
+            showModal(
+              "Claim Failed",
+              error.message,
+              "!"
+            );
+
           }
 
-        },
-        1000
-      );
+        }
+
+      },1000);
 
   }catch(error){
 
@@ -2025,11 +2011,29 @@ async function watchAd(){
     );
 
   }
+
 }
 
 /* =================================
    LEADERBOARD
 ================================= */
+
+function rewardText(reward){
+
+  if (
+    Number(reward) <= 0
+  ){
+
+    return "—";
+
+  }
+
+  return (
+    formatNumber(reward) +
+    " BD"
+  );
+
+}
 
 async function loadLeaderboard(){
 
@@ -2040,15 +2044,17 @@ async function loadLeaderboard(){
         "/api/leaderboard"
       );
 
+    const rows =
+      result.leaderboard ||
+      result.rows ||
+      [];
+
     const container =
       document.getElementById(
         "leaderboardRows"
       );
 
-    if (
-      !result.leaderboard ||
-      !result.leaderboard.length
-    ){
+    if (!rows.length){
 
       container.innerHTML =
         `<div class="empty">
@@ -2056,55 +2062,63 @@ async function loadLeaderboard(){
         </div>`;
 
       return;
+
     }
 
     container.innerHTML =
-      result.leaderboard
-        .map(item => {
+      rows.map((item,index) => {
 
-          const rank =
-            Number(
-              item.rank
-            );
+        const rank =
+          Number(item.rank || index + 1);
 
-          const qualified =
-            item.qualified
-              ? `<span class="qualified">✓</span>`
-              : "";
+        const qualified =
+          item.qualified
+            ? '<span class="qualified">✓</span>'
+            : "";
 
-          return `
-            <div class="table-row">
+        return `
+          <div class="table-row">
 
-              <div class="rank">
-                ${rank <= 3
-                  ? ["🥇","🥈","🥉"][rank - 1]
-                  : rank}
-              </div>
-
-              <div class="user-id">
-                ${escapeHtml(
-                  item.user_id
-                )}
-                ${qualified}
-              </div>
-
-              <div class="points">
-                ${formatNumber(
-                  item.weekly_points
-                )}
-              </div>
-
-              <div class="reward">
-                ${rewardText(
-                  item.reward
-                )}
-              </div>
-
+            <div class="rank">
+              ${
+                rank === 1
+                  ? "🥇"
+                  : rank === 2
+                    ? "🥈"
+                    : rank === 3
+                      ? "🥉"
+                      : rank
+              }
             </div>
-          `;
 
-        })
-        .join("");
+            <div class="user-id">
+              ${escapeHtml(item.user_id)}
+              ${qualified}
+            </div>
+
+            <div class="points">
+              ${formatNumber(item.weekly_points)}
+            </div>
+
+            <div class="reward">
+              ${rewardText(item.reward)}
+            </div>
+
+          </div>
+        `;
+
+      }).join("");
+
+    if (
+      result.countdownText
+    ){
+
+      document.getElementById(
+        "countdown"
+      ).textContent =
+        result.countdownText;
+
+    }
 
   }catch(error){
 
@@ -2118,43 +2132,66 @@ async function loadLeaderboard(){
       </div>`;
 
   }
+
 }
 
 /* =================================
    WITHDRAW
 ================================= */
 
-async function submitWithdrawal(){
+async function requestWithdrawal(){
+
+  const address =
+    document
+      .getElementById(
+        "walletAddress"
+      )
+      .value
+      .trim();
 
   const amount =
     Number(
-      document.getElementById(
-        "withdrawAmount"
-      ).value
+      document
+        .getElementById(
+          "withdrawAmount"
+        )
+        .value
     );
-
-  const address =
-    document.getElementById(
-      "withdrawAddress"
-    ).value
-      .trim();
-
-  if (!amount){
-
-    toast(
-      "Enter withdrawal amount"
-    );
-
-    return;
-  }
 
   if (!address){
 
     toast(
-      "Enter wallet address"
+      "Enter Binance wallet address"
     );
 
     return;
+
+  }
+
+  if (
+    !Number.isSafeInteger(amount) ||
+    amount <= 0
+  ){
+
+    toast(
+      "Enter a valid withdrawal amount"
+    );
+
+    return;
+
+  }
+
+  if (
+    amount <
+    Number(appConfig.minWithdrawal)
+  ){
+
+    toast(
+      `Minimum withdrawal is ${formatNumber(appConfig.minWithdrawal)} BABYDOGE`
+    );
+
+    return;
+
   }
 
   try{
@@ -2164,11 +2201,10 @@ async function submitWithdrawal(){
         "/api/withdraw",
         {
           method:"POST",
-          body:
-            JSON.stringify({
-              amount,
-              address
-            })
+          body:JSON.stringify({
+            amount,
+            address
+          })
         }
       );
 
@@ -2177,24 +2213,26 @@ async function submitWithdrawal(){
       throw new Error(
         result.message
       );
+
     }
+
+    document.getElementById(
+      "walletAddress"
+    ).value = "";
 
     document.getElementById(
       "withdrawAmount"
     ).value = "";
 
-    document.getElementById(
-      "withdrawAddress"
-    ).value = "";
-
-    await loadUser();
-    await loadWithdrawals();
-
     showModal(
       "Withdrawal Submitted",
+      result.message ||
       "Your withdrawal request has been submitted successfully.",
       "✓"
     );
+
+    await loadUser();
+    await loadWithdrawals();
 
   }catch(error){
 
@@ -2205,6 +2243,7 @@ async function submitWithdrawal(){
     );
 
   }
+
 }
 
 async function loadWithdrawals(){
@@ -2221,117 +2260,80 @@ async function loadWithdrawals(){
         "withdrawHistory"
       );
 
-    if (
-      !result.withdrawals ||
-      !result.withdrawals.length
-    ){
+    if (!result.withdrawals.length){
 
-      container.innerHTML =
-        `<div class="empty">
-          No withdrawal requests.
-        </div>`;
+      container.innerHTML = `
+        <div class="empty">
+          No withdrawal requests yet.
+        </div>
+      `;
 
       return;
+
     }
 
     container.innerHTML =
-      result.withdrawals
-        .map(item => {
+      result.withdrawals.map(item => {
 
-          return `
-            <div class="history-item">
+        return `
+          <div class="history-item">
 
-              <div class="history-top">
+            <div class="history-top">
 
-                <span>
-                  #${item.id}
-                </span>
+              <span>
+                ${formatNumber(item.amount)}
+                BABYDOGE
+              </span>
 
-                <span>
-                  ${formatNumber(
-                    item.amount
-                  )}
-                  BABYDOGE
-                </span>
-
-              </div>
-
-              <div class="history-address">
-                ${escapeHtml(
-                  item.address
-                )}
-              </div>
-
-              <div
-                style="
-                  margin-top:6px;
-                  font-size:9px;
-                  color:#9aa4b7
-                "
-              >
-                Status:
-                <span class="status ${escapeHtml(item.status)}">
-                  ${escapeHtml(
-                    item.status
-                  )}
-                </span>
-              </div>
+              <span class="status ${escapeHtml(item.status)}">
+                ${escapeHtml(item.status)}
+              </span>
 
             </div>
-          `;
 
-        })
-        .join("");
+            <div class="history-address">
+              ${escapeHtml(item.address)}
+            </div>
+
+          </div>
+        `;
+
+      }).join("");
 
   }catch(error){
 
     console.error(error);
 
   }
+
 }
 
 /* =================================
    ADMIN LOGIN
 ================================= */
 
-function openAdminLogin(){
+function showAdminLogin(){
 
-  showModal(
-    "Admin Login",
-    "Enter your admin password in the browser prompt.",
-    "🔐"
-  );
-
-  setTimeout(() => {
-
-    closeModal();
-
-    const password =
-      prompt(
-        "Enter Admin Password"
-      );
-
-    if (
-      password === null
-    ){
-      return;
-    }
-
-    loginAdmin(
-      password
+  const password =
+    prompt(
+      "Enter Admin Password"
     );
 
-  },100);
+  if (password === null){
+
+    return;
+
+  }
+
+  loginAdmin(password);
 
 }
 
-async function loginAdmin(
-  password
-){
+async function loginAdmin(password){
 
   try{
 
-    const result =
+    const response =
       await fetch(
         API + "/api/admin/login",
         {
@@ -2340,92 +2342,39 @@ async function loginAdmin(
             "Content-Type":
               "application/json"
           },
-          body:
-            JSON.stringify({
-              password
-            })
+          body:JSON.stringify({
+            password
+          })
         }
       );
 
-    const data =
-      await result.json();
+    const result =
+      await response.json();
 
-    if (!result.ok){
+    if (!result.success){
 
-      throw new Error(
-        data.message ||
-        "Invalid admin password"
+      showModal(
+        "Access Denied",
+        result.message ||
+        "Wrong admin password.",
+        "!"
       );
+
+      return;
+
     }
 
     adminToken =
-      data.token;
+      result.token;
 
-    localStorage.setItem(
+    sessionStorage.setItem(
       "babydoge_admin_token",
       adminToken
     );
 
-    showScreen(
-      "admin"
-    );
+    showScreen("admin");
 
     await loadAdmin();
-
-  }catch(error){
-
-    showModal(
-      "Admin Login Failed",
-      error.message,
-      "!"
-    );
-
-  }
-}
-
-/* =================================
-   ADMIN
-================================= */
-
-async function loadAdmin(){
-
-  try{
-
-    const result =
-      await adminApi(
-        "/api/admin/stats"
-      );
-
-    document.getElementById(
-      "adminUsers"
-    ).textContent =
-      formatNumber(
-        result.stats.total_users
-      );
-
-    document.getElementById(
-      "adminQualified"
-    ).textContent =
-      formatNumber(
-        result.stats.qualified_users
-      );
-
-    document.getElementById(
-      "adminAds"
-    ).textContent =
-      formatNumber(
-        result.stats.total_weekly_ads
-      );
-
-    document.getElementById(
-      "adminPoints"
-    ).textContent =
-      formatNumber(
-        result.stats.total_weekly_points
-      );
-
-    await loadAdminUsers();
-    await loadAdminWithdrawals();
 
   }catch(error){
 
@@ -2436,6 +2385,117 @@ async function loadAdmin(){
     );
 
   }
+
+}
+
+/* =================================
+   ADMIN
+================================= */
+
+async function loadAdmin(){
+
+  if (!adminToken){
+
+    return;
+
+  }
+
+  try{
+
+    const stats =
+      await adminApi(
+        "/api/admin/stats"
+      );
+
+    document.getElementById(
+      "adminUsers"
+    ).textContent =
+      formatNumber(
+        stats.users.total_users
+      );
+
+    document.getElementById(
+      "adminWeeklyAds"
+    ).textContent =
+      formatNumber(
+        stats.users.weekly_ads
+      );
+
+    document.getElementById(
+      "adminTotalAds"
+    ).textContent =
+      formatNumber(
+        stats.users.total_ads
+      );
+
+    document.getElementById(
+      "adminQualified"
+    ).textContent =
+      formatNumber(
+        stats.users.qualified_users
+      );
+
+    document.getElementById(
+      "adminPending"
+    ).textContent =
+      formatNumber(
+        stats.pendingWithdrawals
+      );
+
+    document.getElementById(
+      "adminPoints"
+    ).textContent =
+      formatNumber(
+        stats.users.total_points
+      );
+
+    document.getElementById(
+      "countdownInput"
+    ).value =
+      stats.settings.countdown_text;
+
+    await loadAdminUsers();
+    await loadAdminWithdrawals();
+
+  }catch(error){
+
+    console.error(error);
+
+    showModal(
+      "Admin Session",
+      error.message,
+      "!"
+    );
+
+  }
+
+}
+
+function adminTab(
+  tab,
+  button
+){
+
+  document
+    .querySelectorAll(".admin-tab")
+    .forEach(el =>
+      el.classList.remove("active")
+    );
+
+  button.classList.add("active");
+
+  document
+    .querySelectorAll(".admin-section")
+    .forEach(el =>
+      el.classList.remove("active")
+    );
+
+  document
+    .getElementById(
+      "admin-" + tab
+    )
+    .classList.add("active");
+
 }
 
 async function loadAdminUsers(){
@@ -2452,197 +2512,137 @@ async function loadAdminUsers(){
         "adminUserList"
       );
 
-    if (
-      !result.users ||
-      !result.users.length
-    ){
+    if (!result.users.length){
 
       container.innerHTML =
-        `<div class="empty">
-          No users found.
-        </div>`;
+        `<div class="empty">No users.</div>`;
 
       return;
+
     }
 
     container.innerHTML =
-      result.users
-        .map(item => {
+      result.users.map(user => {
 
-          return `
-            <div class="list-item">
+        return `
+          <div class="list-item">
 
-              <div class="list-top">
+            <div class="list-top">
+              <span>
+                ${escapeHtml(user.user_id)}
+              </span>
 
-                <span>
-                  ${escapeHtml(
-                    item.user_id
-                  )}
-                </span>
-
-                <span>
-                  ${formatNumber(
-                    item.balance
-                  )}
-                </span>
-
-              </div>
-
-              <div
-                style="
-                  margin-top:6px;
-                  color:#7f899e
-                "
-              >
-                Weekly Points:
-                ${formatNumber(
-                  item.weekly_points
-                )}
-              </div>
-
-              <div
-                style="
-                  margin-top:4px;
-                  color:#7f899e
-                "
-              >
-                Weekly Ads:
-                ${formatNumber(
-                  item.weekly_ads
-                )}
-              </div>
-
-              <div
-                style="
-                  margin-top:4px;
-                  color:#7f899e
-                "
-              >
-                Qualified:
-                ${item.qualified
-                  ? "Yes"
-                  : "No"}
-              </div>
-
-              <div class="admin-actions">
-
-                <button
-                  class="small-btn green"
-                  onclick="addBalancePrompt('${escapeHtml(item.user_id)}')"
-                >
-                  Add Balance
-                </button>
-
-                <button
-                  class="small-btn red"
-                  onclick="deleteUser('${escapeHtml(item.user_id)}')"
-                >
-                  Delete
-                </button>
-
-              </div>
-
+              <span>
+                ${formatNumber(user.balance)}
+                BD
+              </span>
             </div>
-          `;
 
-        })
-        .join("");
+            <div style="color:#818ba0;margin-top:5px">
+              Weekly Points:
+              ${formatNumber(user.weekly_points)}
+              • Ads:
+              ${formatNumber(user.weekly_ads)}
+              / 400
+              •
+              ${
+                user.qualified
+                ? '<span style="color:#24d889">Qualified ✓</span>'
+                : 'Not Qualified'
+              }
+            </div>
+
+          </div>
+        `;
+
+      }).join("");
 
   }catch(error){
 
     console.error(error);
 
   }
+
 }
 
-async function addBalancePrompt(
-  userId
-){
+async function addBalance(){
+
+  const userId =
+    document
+      .getElementById(
+        "balanceUserId"
+      )
+      .value
+      .trim();
 
   const amount =
-    prompt(
-      "Enter BABYDOGE amount to add:"
+    Number(
+      document
+        .getElementById(
+          "balanceAmount"
+        )
+        .value
     );
+
+  if (!userId){
+
+    toast(
+      "Enter User ID"
+    );
+
+    return;
+
+  }
 
   if (
-    amount === null ||
-    !amount
+    !Number.isSafeInteger(amount) ||
+    amount <= 0
   ){
+
+    toast(
+      "Enter valid amount"
+    );
+
     return;
+
   }
 
   try{
 
-    await adminApi(
-      "/api/admin/add-balance",
-      {
-        method:"POST",
-        body:
-          JSON.stringify({
+    const result =
+      await adminApi(
+        "/api/admin/add-balance",
+        {
+          method:"POST",
+          body:JSON.stringify({
             userId,
-            amount:Number(amount)
+            amount
           })
-      }
-    );
-
-    toast(
-      "Balance updated"
-    );
-
-    await loadAdminUsers();
-
-  }catch(error){
+        }
+      );
 
     showModal(
-      "Update Failed",
-      error.message,
-      "!"
+      "Balance Added",
+      `${formatNumber(amount)} BABYDOGE added to ${userId}.`,
+      "✓"
     );
 
-  }
-}
-
-async function deleteUser(
-  userId
-){
-
-  const confirmed =
-    confirm(
-      "Delete this user permanently?"
-    );
-
-  if (!confirmed){
-    return;
-  }
-
-  try{
-
-    await adminApi(
-      "/api/admin/delete-user",
-      {
-        method:"POST",
-        body:
-          JSON.stringify({
-            userId
-          })
-      }
-    );
-
-    toast(
-      "User deleted"
-    );
+    document.getElementById(
+      "balanceAmount"
+    ).value = "";
 
     await loadAdmin();
 
   }catch(error){
 
     showModal(
-      "Delete Failed",
+      "Error",
       error.message,
       "!"
     );
 
   }
+
 }
 
 async function loadAdminWithdrawals(){
@@ -2659,9 +2659,7 @@ async function loadAdminWithdrawals(){
         "adminWithdrawalList"
       );
 
-    if (
-      !result.withdrawals.length
-    ){
+    if (!result.withdrawals.length){
 
       container.innerHTML =
         `<div class="empty">
@@ -2669,94 +2667,86 @@ async function loadAdminWithdrawals(){
         </div>`;
 
       return;
+
     }
 
     container.innerHTML =
-      result.withdrawals
-        .map(item => {
+      result.withdrawals.map(item => {
 
-          return `
-            <div class="list-item">
+        return `
+          <div class="list-item">
 
-              <div class="list-top">
+            <div class="list-top">
 
-                <span>
-                  #${item.id}
-                  • ${escapeHtml(
-                    item.user_id
-                  )}
-                </span>
+              <span>
+                #${item.id}
+                • ${escapeHtml(item.user_id)}
+              </span>
 
-                <span>
-                  ${formatNumber(
-                    item.amount
-                  )}
-                </span>
-
-              </div>
-
-              <div
-                style="
-                  margin-top:6px;
-                  color:#7f899e;
-                  word-break:break-all
-                "
-              >
-                ${escapeHtml(
-                  item.address
-                )}
-              </div>
-
-              <div
-                style="
-                  margin-top:6px;
-                  color:#8f99ad
-                "
-              >
-                Status:
-                <span class="status ${escapeHtml(item.status)}">
-                  ${escapeHtml(
-                    item.status
-                  )}
-                </span>
-              </div>
-
-              <div class="admin-actions">
-
-                <button
-                  class="small-btn"
-                  onclick="changeWithdrawalStatus(${item.id},'pending')"
-                >
-                  Pending
-                </button>
-
-                <button
-                  class="small-btn green"
-                  onclick="changeWithdrawalStatus(${item.id},'completed')"
-                >
-                  Complete
-                </button>
-
-                <button
-                  class="small-btn red"
-                  onclick="changeWithdrawalStatus(${item.id},'rejected')"
-                >
-                  Reject
-                </button>
-
-              </div>
+              <span>
+                ${formatNumber(item.amount)}
+              </span>
 
             </div>
-          `;
 
-        })
-        .join("");
+            <div
+              style="
+                margin-top:6px;
+                color:#7f899e;
+                word-break:break-all
+              "
+            >
+              ${escapeHtml(item.address)}
+            </div>
+
+            <div
+              style="
+                margin-top:6px;
+                color:#8f99ad
+              "
+            >
+              Status:
+              <span class="status ${escapeHtml(item.status)}">
+                ${escapeHtml(item.status)}
+              </span>
+            </div>
+
+            <div class="admin-actions">
+
+              <button
+                class="small-btn"
+                onclick="changeWithdrawalStatus(${item.id},'pending')"
+              >
+                Pending
+              </button>
+
+              <button
+                class="small-btn green"
+                onclick="changeWithdrawalStatus(${item.id},'completed')"
+              >
+                Complete
+              </button>
+
+              <button
+                class="small-btn red"
+                onclick="changeWithdrawalStatus(${item.id},'rejected')"
+              >
+                Reject
+              </button>
+
+            </div>
+
+          </div>
+        `;
+
+      }).join("");
 
   }catch(error){
 
     console.error(error);
 
   }
+
 }
 
 async function changeWithdrawalStatus(
@@ -2770,11 +2760,10 @@ async function changeWithdrawalStatus(
       "/api/admin/withdrawal/status",
       {
         method:"POST",
-        body:
-          JSON.stringify({
-            id,
-            status
-          })
+        body:JSON.stringify({
+          id,
+          status
+        })
       }
     );
 
@@ -2793,6 +2782,7 @@ async function changeWithdrawalStatus(
     );
 
   }
+
 }
 
 async function updateCountdown(){
@@ -2812,6 +2802,7 @@ async function updateCountdown(){
     );
 
     return;
+
   }
 
   try{
@@ -2820,10 +2811,9 @@ async function updateCountdown(){
       "/api/admin/countdown",
       {
         method:"POST",
-        body:
-          JSON.stringify({
-            countdownText:text
-          })
+        body:JSON.stringify({
+          countdownText:text
+        })
       }
     );
 
@@ -2850,6 +2840,7 @@ async function updateCountdown(){
     );
 
   }
+
 }
 
 async function resetLeaderboard(){
@@ -2860,7 +2851,9 @@ async function resetLeaderboard(){
     );
 
   if (!confirmed){
+
     return;
+
   }
 
   try{
@@ -2891,6 +2884,24 @@ async function resetLeaderboard(){
     );
 
   }
+
+}
+
+function logoutUser(){
+
+  localStorage.removeItem(
+    "babydoge_user_token"
+  );
+
+  localStorage.removeItem(
+    "babydoge_user_id"
+  );
+
+  token = "";
+  userId = "";
+
+  location.reload();
+
 }
 
 /* =================================
