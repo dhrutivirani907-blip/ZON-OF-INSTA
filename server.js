@@ -307,6 +307,11 @@ app.post("/api/user/create", async (req, res) => {
           token
         });
       }
+
+      return res.status(404).json({
+        success: false,
+        message: "Saved account was not found in the database. No new account was created."
+      });
     }
 
     let newUserId;
@@ -442,7 +447,8 @@ app.post("/api/ad/claim", requireUser, async (req, res) => {
     await client.query("BEGIN");
 
     const sessionResult = await client.query(`
-      SELECT *
+      SELECT *,
+        EXTRACT(EPOCH FROM (NOW() - started_at)) AS elapsed_seconds
       FROM ad_sessions
       WHERE session_token = $1
         AND user_id = $2
@@ -472,11 +478,7 @@ app.post("/api/ad/claim", requireUser, async (req, res) => {
       });
     }
 
-    const started = new Date(session.started_at);
-    const now = new Date();
-
-    const elapsedSeconds =
-      (now.getTime() - started.getTime()) / 1000;
+    const elapsedSeconds = Number(session.elapsed_seconds || 0);
 
     if (elapsedSeconds < AD_MIN_SECONDS) {
       await client.query("ROLLBACK");
