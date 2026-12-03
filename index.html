@@ -1726,24 +1726,47 @@ async function initialize(){
           authenticated = true;
         }
       } catch (error) {
-        console.warn("Stored session expired; restoring account by saved user ID.", error);
+        // An expired token on first load is expected after a server restart or session migration.
+        console.info("Stored session is no longer valid; trying account recovery.");
       }
     }
 
     if (!authenticated) {
-      const created = await fetch(API + "/api/user/create", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(userId ? { userId } : {})
-      });
-      const data = await created.json().catch(() => ({}));
-      if (!created.ok || !data.success || !data.token || !data.user) {
-        throw new Error(data.message || "Could not restore or create user account");
+      if (userId) {
+        const restored = await fetch(API + "/api/user/create", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ userId })
+        });
+        const data = await restored.json().catch(() => ({}));
+        if (!restored.ok || !data.success || !data.token || !data.user) {
+          throw new Error(data.message || "Saved account could not be restored. Please contact support with your User ID.");
+        }
+        token = data.token;
+        userId = data.user.user_id;
+      } else {
+        const created = await fetch(API + "/api/user/create", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({})
+        });
+        const data = await created.json().catch(() => ({}));
+        if (!created.ok || !data.success || !data.token || !data.user) {
+          throw new Error(data.message || "Could not create user account");
+        }
+        token = data.token;
+        userId = data.user.user_id;
       }
-      token = data.token;
-      userId = data.user.user_id;
+
       localStorage.setItem("babydoge_user_token", token);
       localStorage.setItem("babydoge_user_id", userId);
+
+      // Verify the new session before loading protected pages.
+      const verified = await api("/api/user/me");
+      if (!verified.success || !verified.user) {
+        throw new Error("Account session was created but could not be verified. Please reload once.");
+      }
+      userId = verified.user.user_id;
     }
 
     await loadUser();
@@ -1875,69 +1898,72 @@ async function watchAd(){
       "▶"
     );
 
-    const startedAt =
-      Date.now();
+    const startedAt = Date.now();
+    let rewardClaimed = false;
+    let earlyReturnMessageShown = false;
+    let timerId = null;
 
-    const check =
-      setInterval(async () => {
+    const claimWhenReady = async () => {
+      if (rewardClaimed) return;
+      const elapsed = Date.now() - startedAt;
+      const remaining = Math.max(0, 15000 - elapsed);
 
-        if (
-          Date.now() -
-          startedAt >=
-          15000
-        ){
+      if (remaining > 0) {
+        if (document.visibilityState === "visible" && !earlyReturnMessageShown) {
+          earlyReturnMessageShown = true;
+          showModal(
+            "Please Wait",
+            `You returned too early. Your reward will unlock in ${Math.ceil(remaining / 1000)} seconds. Keep this page open; you can receive the point after the full 15 seconds.`,
+            "⏳"
+          );
+        }
+        return;
+      }
 
-          clearInterval(check);
+      rewardClaimed = true;
+      if (timerId) clearInterval(timerId);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
 
-          try{
+      try {
+        const claim = await api("/api/ad/claim", {
+          method: "POST",
+          body: JSON.stringify({ sessionToken })
+        });
 
-            const claim =
-              await api(
-                "/api/ad/claim",
-                {
-                  method:"POST",
-                  body:JSON.stringify({
-                    sessionToken
-                  })
-                }
-              );
-
-            if (!claim.success || claim.rewarded !== true){
-              throw new Error(claim.message || "Ad time not completed; no point was added.");
-            }
-
-            showModal(
-              "Reward Added",
-              "+1 weekly point has been added successfully.",
-              "✓"
-            );
-
-            await loadUser();
-
-            if (
-              document
-                .getElementById("leaderboard")
-                .classList
-                .contains("active")
-            ){
-
-              await loadLeaderboard();
-
-            }
-
-          }catch(error){
-
-            showModal(
-              "Claim Failed",
-              error.message,
-              "!"
-            );
-
-          }
-
+        if (!claim.success || claim.rewarded !== true) {
+          rewardClaimed = false;
+          throw new Error(claim.message || "15 seconds have not completed. No point was added.");
         }
 
-      },1000);
+        showModal(
+          "Reward Added",
+          "+1 weekly point has been added successfully.",
+          "✓"
+        );
+        await loadUser();
+
+        if (document.getElementById("leaderboard")?.classList.contains("active")) {
+          await loadLeaderboard();
+        }
+      } catch (error) {
+        rewardClaimed = false;
+        showModal("Claim Failed", error.message, "!");
+        // Keep the claim flow alive so a temporary network/auth error can be retried.
+        document.addEventListener("visibilitychange", onVisibilityChange);
+        if (!timerId) timerId = setInterval(claimWhenReady, 1000);
+      }
+    };
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        claimWhenReady();
+      }
+    };
+
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    timerId = setInterval(claimWhenReady, 500);
+    // Check immediately as well; the backend remains the final authority on the 15-second rule.
+    claimWhenReady();
 
   }catch(error){
 
