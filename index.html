@@ -1653,11 +1653,11 @@ async function api(
     }));
 
   if (!response.ok){
-
-    throw new Error(
-      data.message || "Request failed"
-    );
-
+    if (response.status === 401 && path.startsWith("/api/") && !path.startsWith("/api/admin/")) {
+      localStorage.removeItem("babydoge_user_token");
+      token = "";
+    }
+    throw new Error(data.message || "Request failed");
   }
 
   return data;
@@ -1710,109 +1710,50 @@ async function adminApi(
 ================================= */
 
 async function initialize(){
-
   showLoading(true);
+  try {
+    const configResponse = await fetch(API + "/api/config");
+    if (!configResponse.ok) throw new Error("Could not load app configuration");
+    const config = await configResponse.json();
+    if (config.success) appConfig = { ...appConfig, ...config };
 
-  try{
-
-    const configResponse =
-      await fetch(
-        API + "/api/config"
-      );
-
-    const config =
-      await configResponse.json();
-
-    if (config.success){
-
-      appConfig = {
-        ...appConfig,
-        ...config
-      };
-
+    let authenticated = false;
+    if (token) {
+      try {
+        const me = await api("/api/user/me");
+        if (me.success && me.user) {
+          userId = me.user.user_id;
+          authenticated = true;
+        }
+      } catch (error) {
+        console.warn("Stored session expired; restoring account by saved user ID.", error);
+      }
     }
 
-    if (!token){
-
-      const created =
-        await fetch(
-          API + "/api/user/create",
-          {
-            method:"POST",
-            headers:{
-              "Content-Type":"application/json"
-            },
-            body:JSON.stringify({})
-          }
-        );
-
-      const data =
-        await created.json();
-
-      if (!data.success){
-
-        throw new Error(
-          data.message ||
-          "Could not create user"
-        );
-
+    if (!authenticated) {
+      const created = await fetch(API + "/api/user/create", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(userId ? { userId } : {})
+      });
+      const data = await created.json().catch(() => ({}));
+      if (!created.ok || !data.success || !data.token || !data.user) {
+        throw new Error(data.message || "Could not restore or create user account");
       }
-
-      token =
-        data.token;
-
-      userId =
-        data.user.user_id;
-
-      localStorage.setItem(
-        "babydoge_user_token",
-        token
-      );
-
-      localStorage.setItem(
-        "babydoge_user_id",
-        userId
-      );
-
-    }else{
-
-      const result =
-        await api(
-          "/api/user/me"
-        );
-
-      if (!result.success){
-
-        throw new Error(
-          "Session expired"
-        );
-
-      }
-
-      userId =
-        result.user.user_id;
-
+      token = data.token;
+      userId = data.user.user_id;
+      localStorage.setItem("babydoge_user_token", token);
+      localStorage.setItem("babydoge_user_id", userId);
     }
 
     await loadUser();
-
-  }catch(error){
-
-    console.error(error);
-
-    showModal(
-      "Connection Error",
-      error.message ||
-      "Could not connect to backend.",
-      "!"
-    );
-
-  }finally{
-
+    await loadLeaderboard();
+  } catch (error) {
+    console.error("Initialization failed:", error);
+    showModal("Connection Error", error.message || "Could not connect to backend.", "!");
+  } finally {
     showLoading(false);
-
   }
-
 }
 
 /* =================================
@@ -1961,12 +1902,8 @@ async function watchAd(){
                 }
               );
 
-            if (!claim.success){
-
-              throw new Error(
-                claim.message
-              );
-
+            if (!claim.success || claim.rewarded !== true){
+              throw new Error(claim.message || "Ad time not completed; no point was added.");
             }
 
             showModal(
@@ -2068,8 +2005,10 @@ async function loadLeaderboard(){
     container.innerHTML =
       rows.map((item,index) => {
 
-        const rank =
-          Number(item.rank || index + 1);
+        const rank = Number(item.rank || index + 1);
+        const rowUserId = item.user_id ?? item.userId ?? item.user ?? "Unknown";
+        const rowPoints = item.weekly_points ?? item.points ?? 0;
+        const rowReward = item.reward ?? 0;
 
         const qualified =
           item.qualified
@@ -2092,16 +2031,16 @@ async function loadLeaderboard(){
             </div>
 
             <div class="user-id">
-              ${escapeHtml(item.user_id)}
+              ${escapeHtml(rowUserId)}
               ${qualified}
             </div>
 
             <div class="points">
-              ${formatNumber(item.weekly_points)}
+              ${formatNumber(rowPoints)}
             </div>
 
             <div class="reward">
-              ${rewardText(item.reward)}
+              ${rewardText(rowReward)}
             </div>
 
           </div>
@@ -2859,7 +2798,7 @@ async function resetLeaderboard(){
   try{
 
     await adminApi(
-      "/api/admin/reset-leaderboard",
+      "/api/admin/reset-week",
       {
         method:"POST"
       }
@@ -2909,6 +2848,26 @@ function logoutUser(){
 ================================= */
 
 initialize();
+
+// Refresh account stats and the visible leaderboard every 10 seconds.
+let liveRefreshBusy = false;
+setInterval(async () => {
+  if (liveRefreshBusy || !token || document.visibilityState === "hidden") return;
+  liveRefreshBusy = true;
+  try {
+    await loadUser();
+    if (document.getElementById("leaderboard").classList.contains("active")) {
+      await loadLeaderboard();
+    }
+    if (document.getElementById("withdraw").classList.contains("active")) {
+      await loadWithdrawals();
+    }
+  } catch (error) {
+    console.error("Live refresh failed:", error);
+  } finally {
+    liveRefreshBusy = false;
+  }
+}, 10000);
 
 </script>
 
