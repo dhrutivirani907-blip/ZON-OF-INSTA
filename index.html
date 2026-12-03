@@ -807,10 +807,48 @@ button{
     font-size:8px;
   }
 }
+
+.auth-screen{position:fixed;inset:0;z-index:9999;display:none;align-items:center;justify-content:center;padding:22px;background:radial-gradient(circle at top,rgba(124,92,255,.28),transparent 42%),#070912;}
+.auth-screen.show{display:flex;}
+.auth-card{width:100%;max-width:390px;padding:25px 21px;border:1px solid rgba(255,200,87,.25);border-radius:24px;background:linear-gradient(155deg,#171d2d,#0c111d);box-shadow:0 25px 80px rgba(0,0,0,.55);}
+.auth-brand{text-align:center;font-size:22px;font-weight:900;letter-spacing:.4px;color:#ffc857;}
+.auth-subtitle{text-align:center;color:#9ca7bd;font-size:12px;line-height:1.5;margin:8px 0 22px;}
+.auth-tabs{display:flex;gap:8px;padding:4px;border-radius:13px;background:#080d18;margin-bottom:18px;}
+.auth-tabs button{flex:1;border:0;border-radius:10px;padding:11px;background:transparent;color:#9ca7bd;font-weight:800;}
+.auth-tabs button.active{background:linear-gradient(135deg,#ffc857,#e9a72d);color:#17120a;}
+.auth-field{display:block;margin:12px 0 6px;color:#cbd3e2;font-size:11px;font-weight:800;}
+.auth-input{width:100%;height:46px;border:1px solid rgba(255,255,255,.12);border-radius:12px;background:#080d18;color:#fff;padding:0 13px;outline:none;font-size:14px;}
+.auth-input:focus{border-color:#ffc857;}
+.auth-submit{width:100%;height:48px;margin-top:19px;border:0;border-radius:13px;background:linear-gradient(135deg,#ffc857,#e6a52e);color:#17120a;font-weight:900;font-size:14px;}
+.auth-message{min-height:18px;margin-top:12px;color:#ff8795;font-size:11px;line-height:1.4;text-align:center;}
+.auth-note{margin-top:14px;color:#7f8aa0;font-size:10px;line-height:1.5;text-align:center;}
+
 </style>
 </head>
 
 <body>
+
+<div class="auth-screen" id="authScreen">
+  <div class="auth-card">
+    <div class="auth-brand">BABYDOGE WEEKLY</div>
+    <div class="auth-subtitle">Your account, points and rewards stay linked to your secure login.</div>
+    <div class="auth-tabs">
+      <button type="button" id="authSignupTab" class="active" onclick="setAuthMode('signup')">SIGN UP</button>
+      <button type="button" id="authLoginTab" onclick="setAuthMode('login')">LOG IN</button>
+    </div>
+    <div id="authNameWrap">
+      <label class="auth-field" for="authName">DISPLAY NAME</label>
+      <input class="auth-input" id="authName" maxlength="40" autocomplete="name" placeholder="Enter your name">
+    </div>
+    <label class="auth-field" for="authEmail">EMAIL ADDRESS</label>
+    <input class="auth-input" id="authEmail" type="email" maxlength="254" autocomplete="email" placeholder="Enter your email">
+    <label class="auth-field" for="authPassword">PASSWORD</label>
+    <input class="auth-input" id="authPassword" type="password" maxlength="128" autocomplete="current-password" placeholder="Minimum 8 characters">
+    <button type="button" class="auth-submit" id="authSubmit" onclick="submitAuth()">CREATE SECURE ACCOUNT</button>
+    <div class="auth-message" id="authMessage"></div>
+    <div class="auth-note">Keep your email and password safe. Your random User ID is permanent and is used on the leaderboard.</div>
+  </div>
+</div>
 
 <div class="loading" id="loading">
   <div class="loader-box">
@@ -1440,6 +1478,8 @@ let token =
 let userId =
   localStorage.getItem("babydoge_user_id") || "";
 
+let authMode = "signup";
+
 let adminToken =
   sessionStorage.getItem("babydoge_admin_token") || "";
 
@@ -1709,6 +1749,68 @@ async function adminApi(
    INITIALIZE
 ================================= */
 
+function setAuthMode(mode){
+  authMode = ["login", "secure"].includes(mode) ? mode : "signup";
+  document.getElementById("authSignupTab").classList.toggle("active", authMode === "signup");
+  document.getElementById("authLoginTab").classList.toggle("active", authMode === "login");
+  document.querySelector(".auth-tabs").style.display = authMode === "secure" ? "none" : "flex";
+  document.getElementById("authNameWrap").style.display = authMode === "signup" ? "block" : "none";
+  document.getElementById("authSubmit").textContent = authMode === "signup" ? "CREATE SECURE ACCOUNT" : (authMode === "secure" ? "PROTECT EXISTING ACCOUNT" : "LOG IN SECURELY");
+  document.getElementById("authMessage").textContent = "";
+  document.getElementById("authPassword").autocomplete = authMode === "signup" ? "new-password" : "current-password";
+}
+
+function showAuthScreen(mode = "signup", message = ""){
+  setAuthMode(mode);
+  document.getElementById("authMessage").textContent = message;
+  document.getElementById("authScreen").classList.add("show");
+}
+
+async function submitAuth(){
+  const button = document.getElementById("authSubmit");
+  const message = document.getElementById("authMessage");
+  const email = document.getElementById("authEmail").value.trim();
+  const password = document.getElementById("authPassword").value;
+  const displayName = document.getElementById("authName").value.trim();
+  if (!email || !password || (authMode === "signup" && !displayName)) {
+    message.textContent = "Please fill in all required fields.";
+    return;
+  }
+  button.disabled = true;
+  button.textContent = "PLEASE WAIT...";
+  message.textContent = "";
+  try{
+    const endpoint = authMode === "signup" ? "/api/user/signup" : (authMode === "secure" ? "/api/user/secure-account" : "/api/user/login");
+    const headers = {"Content-Type":"application/json"};
+    if (authMode === "secure" && token) headers.Authorization = "Bearer " + token;
+    const response = await fetch(API + endpoint, {
+      method:"POST",
+      headers,
+      body:JSON.stringify(authMode === "signup" ? {email,password,displayName} : {email,password})
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || !data.success) throw new Error(data.message || "Authentication failed.");
+    if (authMode !== "secure") {
+      if (!data.token || !data.user) throw new Error("Invalid authentication response.");
+      token = data.token;
+      userId = data.user.user_id;
+      localStorage.setItem("babydoge_user_token", token);
+      localStorage.setItem("babydoge_user_id", userId);
+    }
+    document.getElementById("authScreen").classList.remove("show");
+    showLoading(true);
+    await loadUser();
+    await loadLeaderboard();
+    showToast(authMode === "signup" ? "Secure account created" : (authMode === "secure" ? "Account protected" : "Welcome back"));
+  }catch(error){
+    message.textContent = error.message || "Could not authenticate. Please try again.";
+  }finally{
+    button.disabled = false;
+    button.textContent = authMode === "signup" ? "CREATE SECURE ACCOUNT" : (authMode === "secure" ? "PROTECT EXISTING ACCOUNT" : "LOG IN SECURELY");
+    showLoading(false);
+  }
+}
+
 async function initialize(){
   showLoading(true);
   try {
@@ -1717,60 +1819,29 @@ async function initialize(){
     const config = await configResponse.json();
     if (config.success) appConfig = { ...appConfig, ...config };
 
-    let authenticated = false;
     if (token) {
       try {
         const me = await api("/api/user/me");
         if (me.success && me.user) {
           userId = me.user.user_id;
-          authenticated = true;
+          localStorage.setItem("babydoge_user_id", userId);
+          if (!me.user.email) {
+            showAuthScreen("secure", "Protect this existing account with an email and password.");
+            return;
+          }
+          await loadUser();
+          await loadLeaderboard();
+          return;
         }
       } catch (error) {
-        // An expired token on first load is expected after a server restart or session migration.
-        console.info("Stored session is no longer valid; trying account recovery.");
+        console.info("Saved session expired; secure login is required.");
       }
     }
 
-    if (!authenticated) {
-      if (userId) {
-        const restored = await fetch(API + "/api/user/create", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ userId })
-        });
-        const data = await restored.json().catch(() => ({}));
-        if (!restored.ok || !data.success || !data.token || !data.user) {
-          throw new Error(data.message || "Saved account could not be restored. Please contact support with your User ID.");
-        }
-        token = data.token;
-        userId = data.user.user_id;
-      } else {
-        const created = await fetch(API + "/api/user/create", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({})
-        });
-        const data = await created.json().catch(() => ({}));
-        if (!created.ok || !data.success || !data.token || !data.user) {
-          throw new Error(data.message || "Could not create user account");
-        }
-        token = data.token;
-        userId = data.user.user_id;
-      }
-
-      localStorage.setItem("babydoge_user_token", token);
-      localStorage.setItem("babydoge_user_id", userId);
-
-      // Verify the new session before loading protected pages.
-      const verified = await api("/api/user/me");
-      if (!verified.success || !verified.user) {
-        throw new Error("Account session was created but could not be verified. Please reload once.");
-      }
-      userId = verified.user.user_id;
-    }
-
-    await loadUser();
-    await loadLeaderboard();
+    token = "";
+    localStorage.removeItem("babydoge_user_token");
+    // Never restore an account using a public User ID and never silently create a replacement.
+    showAuthScreen(userId ? "login" : "signup");
   } catch (error) {
     console.error("Initialization failed:", error);
     showModal("Connection Error", error.message || "Could not connect to backend.", "!");
