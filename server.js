@@ -553,7 +553,9 @@ app.get("/api/leaderboard", requireUser, async (req, res) => {
 
       let reward = 0;
 
-      const reward = RANK_REWARDS[rank] || 0;
+      if (rank <= 3) {
+        reward = RANK_REWARDS[rank];
+      }
 
       return {
         rank,
@@ -996,7 +998,9 @@ app.post("/api/admin/countdown", requireAdmin, async (req, res) => {
         updated_at = NOW()
       WHERE id = 1
       RETURNING *
-    `, [countdownText]);
+    `, [
+      countdownText
+    ]);
 
     res.json({
       success: true,
@@ -1013,10 +1017,10 @@ app.post("/api/admin/countdown", requireAdmin, async (req, res) => {
 });
 
 /* =========================
-   ADMIN RESET LEADERBOARD
+   ADMIN RESET WEEK
 ========================= */
 
-app.post("/api/admin/reset-leaderboard", requireAdmin, async (req, res) => {
+app.post("/api/admin/reset-week", requireAdmin, async (req, res) => {
   const client = await pool.connect();
 
   try {
@@ -1032,23 +1036,21 @@ app.post("/api/admin/reset-leaderboard", requireAdmin, async (req, res) => {
     `);
 
     await client.query(`
-      DELETE FROM ad_sessions
-    `);
-
-    await client.query(`
       UPDATE app_settings
       SET
-        week_start = CURRENT_DATE,
+        week_start = $1,
         countdown_text = '7 day left',
         updated_at = NOW()
       WHERE id = 1
-    `);
+    `, [
+      getWeekStart()
+    ]);
 
     await client.query("COMMIT");
 
     res.json({
       success: true,
-      message: "Leaderboard reset successfully."
+      message: "Weekly contest has been reset."
     });
   } catch (error) {
     await client.query("ROLLBACK");
@@ -1057,7 +1059,7 @@ app.post("/api/admin/reset-leaderboard", requireAdmin, async (req, res) => {
 
     res.status(500).json({
       success: false,
-      message: "Leaderboard reset failed."
+      message: "Failed to reset weekly contest."
     });
   } finally {
     client.release();
@@ -1065,16 +1067,85 @@ app.post("/api/admin/reset-leaderboard", requireAdmin, async (req, res) => {
 });
 
 /* =========================
-   START
+   ADMIN DELETE USER
+========================= */
+
+app.post("/api/admin/delete-user", requireAdmin, async (req, res) => {
+  const client = await pool.connect();
+
+  try {
+    const userId = String(req.body.userId || "").trim();
+
+    if (!userId) {
+      return res.status(400).json({
+        success: false,
+        message: "User ID required."
+      });
+    }
+
+    await client.query("BEGIN");
+
+    await client.query(
+      `DELETE FROM ad_sessions WHERE user_id = $1`,
+      [userId]
+    );
+
+    await client.query(
+      `DELETE FROM withdrawals WHERE user_id = $1`,
+      [userId]
+    );
+
+    const result = await client.query(
+      `DELETE FROM users WHERE user_id = $1 RETURNING *`,
+      [userId]
+    );
+
+    if (!result.rows.length) {
+      await client.query("ROLLBACK");
+
+      return res.status(404).json({
+        success: false,
+        message: "User not found."
+      });
+    }
+
+    await client.query("COMMIT");
+
+    res.json({
+      success: true,
+      message: "User deleted successfully."
+    });
+  } catch (error) {
+    await client.query("ROLLBACK");
+
+    console.error(error);
+
+    res.status(500).json({
+      success: false,
+      message: "Failed to delete user."
+    });
+  } finally {
+    client.release();
+  }
+});
+
+/* =========================
+   START SERVER
 ========================= */
 
 initializeDatabase()
   .then(() => {
     app.listen(PORT, () => {
-      console.log(`BABYDOGE backend running on port ${PORT}`);
+      console.log(
+        `BABYDOGE Weekly Contest Backend running on port ${PORT}`
+      );
     });
   })
   .catch((error) => {
-    console.error("Server startup failed:", error);
+    console.error(
+      "Server startup failed:",
+      error
+    );
+
     process.exit(1);
   });
