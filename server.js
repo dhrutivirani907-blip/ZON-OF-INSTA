@@ -13,8 +13,12 @@ const PORT = process.env.PORT || 10000;
 const DATABASE_URL = process.env.DATABASE_URL;
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "Bhavy0122@";
 const AD_DIRECT_LINK = process.env.AD_DIRECT_LINK || "";
-const RESET_DATABASE_ON_START =
-  String(process.env.RESET_DATABASE_ON_START || "false").toLowerCase() === "true";
+// Database reset is intentionally disabled in production code.
+// Never drop user balances, points, sessions, or withdrawals on a Render restart.
+const RESET_DATABASE_ON_START = false;
+if (String(process.env.RESET_DATABASE_ON_START || "false").toLowerCase() === "true") {
+  console.warn("RESET_DATABASE_ON_START=true was ignored to protect existing application data.");
+}
 
 if (!DATABASE_URL) {
   console.error("DATABASE_URL environment variable is missing.");
@@ -108,17 +112,8 @@ async function initializeDatabase() {
   try {
     await client.query("BEGIN");
 
-    if (RESET_DATABASE_ON_START) {
-      console.log("RESET_DATABASE_ON_START=true");
-      console.log("Removing old application data...");
-
-      await client.query(`
-        DROP TABLE IF EXISTS ad_sessions CASCADE;
-        DROP TABLE IF EXISTS withdrawals CASCADE;
-        DROP TABLE IF EXISTS users CASCADE;
-        DROP TABLE IF EXISTS app_settings CASCADE;
-      `);
-    }
+    // Existing tables and records are preserved on every startup.
+    // Weekly contest resets must use the protected /api/admin/reset-week endpoint.
 
     await client.query(`
       CREATE TABLE IF NOT EXISTS users (
@@ -250,8 +245,31 @@ app.get("/", (req, res) => {
   res.json({
     status: "Active",
     app: "BABYDOGE Weekly Contest Backend",
-    version: "1.0.0"
+    version: "1.1.0-safe"
   });
+});
+
+app.get("/api/health", async (req, res) => {
+  try {
+    await query("SELECT 1");
+    res.json({
+      success: true,
+      status: "healthy",
+      app: "BABYDOGE Weekly Contest Backend",
+      version: "1.1.0-safe",
+      database: "connected",
+      userCreateRoute: "POST /api/user/create",
+      userMeRoute: "GET /api/user/me",
+      adMinimumSeconds: AD_MIN_SECONDS
+    });
+  } catch (error) {
+    console.error("Health check failed:", error);
+    res.status(503).json({
+      success: false,
+      status: "unhealthy",
+      database: "unavailable"
+    });
+  }
 });
 
 app.get("/api/config", async (req, res) => {
@@ -508,6 +526,15 @@ app.post("/api/ad/claim", requireUser, async (req, res) => {
       req.userId,
       ADS_TO_QUALIFY
     ]);
+
+    if (!updated.rows.length) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({
+        success: false,
+        rewarded: false,
+        message: "User account no longer exists. No reward was added."
+      });
+    }
 
     await client.query(`
       UPDATE ad_sessions
