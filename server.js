@@ -53,7 +53,7 @@ function randomId(length = 10) {
 }
 
 function createUserId() {
-  return "BD" + randomId(16);
+  return "BD" + randomId(24);
 }
 
 function createToken() {
@@ -171,6 +171,8 @@ async function initializeDatabase() {
     await client.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS email VARCHAR(254)`);
     await client.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash TEXT`);
     await client.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS display_name VARCHAR(40)`);
+    await client.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS device_key_hash CHAR(64)`);
+    await client.query(`CREATE UNIQUE INDEX IF NOT EXISTS users_device_key_hash_unique_idx ON users (device_key_hash) WHERE device_key_hash IS NOT NULL`);
     await client.query(`CREATE UNIQUE INDEX IF NOT EXISTS users_email_unique_idx ON users (LOWER(email)) WHERE email IS NOT NULL`);
 
     await client.query(`
@@ -289,7 +291,7 @@ app.get("/", (req, res) => {
   res.json({
     status: "Active",
     app: "BABYDOGE Weekly Contest Backend",
-    version: "1.1.0-safe"
+    version: "1.2.0-anonymous-safe"
   });
 });
 
@@ -300,9 +302,10 @@ app.get("/api/health", async (req, res) => {
       success: true,
       status: "healthy",
       app: "BABYDOGE Weekly Contest Backend",
-      version: "1.1.0-safe",
+      version: "1.2.0-anonymous-safe",
       database: "connected",
-      userCreateRoute: "POST /api/user/create (disabled)",
+      userCreateRoute: "POST /api/user/guest",
+      accountSystem: "anonymous device-key recovery",
       userSignupRoute: "POST /api/user/signup",
       userLoginRoute: "POST /api/user/login",
       userMeRoute: "GET /api/user/me",
@@ -439,11 +442,103 @@ app.post("/api/user/secure-account", requireUser, async (req, res) => {
   }
 });
 
-app.post("/api/user/create", async (req, res) => {
-  return res.status(410).json({
-    success: false,
-    message: "Guest account creation is disabled. Please sign up or log in with your email and password."
-  });
+// Anonymous account system: a random private device key silently restores the same
+// account on the same installation. The public User ID is never used as a password.
+app.post("/api/user/guest", async (req, res) => {
+  const deviceKey = String(req.body.deviceKey || "").trim().toLowerCase();
+  if (!/^[a-f0-9]{64}$/.test(deviceKey)) {
+    return res.status(400).json({ success: false, message: "Invalid device credential." });
+  }
+
+  const deviceKeyHash = crypto.createHash("sha256").update(deviceKey).digest("hex");
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+
+    // First choice: restore by the private device credential.
+    let found = await client.query(
+      `SELECT user_id, email, display_name, balance, weekly_points, weekly_ads, total_ads, qualified, created_at
+       FROM users WHERE device_key_hash = $1 FOR UPDATE`,
+      [deviceKeyHash]
+    );
+
+    // Migration path: if the old bearer session is still valid, bind this device
+    // credential to that existing account instead of creating a duplicate.
+    if (!found.rows.length) {
+      const auth = req.headers.authorization || "";
+      const oldToken = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
+      if (oldToken) {
+        const oldSession = await client.query(
+          `SELECT user_id FROM user_sessions WHERE token = $1`, [oldToken]
+        );
+        if (oldSession.rows.length) {
+          const existingUser = await client.query(
+            `SELECT user_id, email, display_name, balance, weekly_points, weekly_ads, total_ads, qualified, created_at, device_key_hash
+             FROM users WHERE user_id = $1 FOR UPDATE`, [oldSession.rows[0].user_id]
+          );
+          if (existingUser.rows.length && !existingUser.rows[0].device_key_hash) {
+            const bound = await client.query(
+              `UPDATE users SET device_key_hash = $1, updated_at = NOW() WHERE user_id = $2 AND device_key_hash IS NULL
+               RETURNING user_id, email, display_name, balance, weekly_points, weekly_ads, total_ads, qualified, created_at`,
+              [deviceKeyHash, oldSession.rows[0].user_id]
+            );
+            if (bound.rows.length) found = bound;
+          }
+        }
+      }
+    }
+
+    let user;
+    if (found.rows.length) {
+      user = found.rows[0];
+    } else {
+      // Create a new account only when this private device credential is unknown.
+      let newUserId = null;
+      for (let attempt = 0; attempt < 12; attempt++) {
+        const candidate = createUserId();
+        const collision = await client.query(`SELECT 1 FROM users WHERE user_id = $1`, [candidate]);
+        if (!collision.rows.length) { newUserId = candidate; break; }
+      }
+      if (!newUserId) throw new Error("Could not generate a unique User ID.");
+      const created = await client.query(`
+        INSERT INTO users (user_id, device_key_hash, balance, weekly_points, weekly_ads, total_ads, qualified)
+        VALUES ($1, $2, 0, 0, 0, 0, false)
+        RETURNING user_id, email, display_name, balance, weekly_points, weekly_ads, total_ads, qualified, created_at
+      `, [newUserId, deviceKeyHash]);
+      user = created.rows[0];
+    }
+
+    const token = createToken();
+    await client.query(`INSERT INTO user_sessions (token, user_id) VALUES ($1, $2)`, [token, user.user_id]);
+    await client.query("COMMIT");
+    return res.json({ success: true, user: publicUser(user), token, restored: Boolean(found.rows.length) });
+  } catch (error) {
+    await client.query("ROLLBACK");
+    if (error.code === "23505") {
+      // A simultaneous request may have created/bound the same device credential.
+      try {
+        const retry = await query(
+          `SELECT user_id, email, display_name, balance, weekly_points, weekly_ads, total_ads, qualified, created_at
+           FROM users WHERE device_key_hash = $1`, [deviceKeyHash]
+        );
+        if (retry.rows.length) {
+          const token = createToken();
+          await query(`INSERT INTO user_sessions (token, user_id) VALUES ($1, $2)`, [token, retry.rows[0].user_id]);
+          return res.json({ success: true, user: publicUser(retry.rows[0]), token, restored: true });
+        }
+      } catch (retryError) { console.error("Guest recovery retry failed:", retryError); }
+    }
+    console.error("Guest account initialization error:", error);
+    return res.status(500).json({ success: false, message: "Could not safely initialize your account. Please retry." });
+  } finally {
+    client.release();
+  }
+});
+
+// Older frontend builds should move to /api/user/guest. Keep this route explicit
+// so stale clients receive a clear response rather than a misleading missing route.
+app.post("/api/user/create", (req, res) => {
+  return res.status(410).json({ success: false, message: "Please refresh the app to use secure automatic account recovery." });
 });
 
 app.get("/api/user/me", requireUser, async (req, res) => {
