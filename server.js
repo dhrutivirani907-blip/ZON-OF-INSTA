@@ -1,0 +1,1088 @@
+const express = require("express");
+const cors = require("cors");
+const { Pool } = require("pg");
+const crypto = require("crypto");
+
+const app = express();
+
+app.use(cors());
+app.use(express.json({ limit: "1mb" }));
+
+const PORT = process.env.PORT || 10000;
+
+const DATABASE_URL = process.env.DATABASE_URL;
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "Bhavy0122@";
+const AD_DIRECT_LINK = process.env.AD_DIRECT_LINK || "";
+const RESET_DATABASE_ON_START =
+  String(process.env.RESET_DATABASE_ON_START || "false").toLowerCase() === "true";
+
+if (!DATABASE_URL) {
+  console.error("DATABASE_URL environment variable is missing.");
+  process.exit(1);
+}
+
+const pool = new Pool({
+  connectionString: DATABASE_URL,
+  ssl: {
+    rejectUnauthorized: false
+  }
+});
+
+const ADMIN_SESSIONS = new Map();
+const USER_SESSIONS = new Map();
+
+const WEEKLY_PRIZE_POOL = 2250000000;
+const MIN_WITHDRAWAL = 75000000;
+const ADS_TO_QUALIFY = 400;
+const AD_MIN_SECONDS = 15;
+
+const RANK_REWARDS = {
+  1: 500000000,
+  2: 400000000,
+  3: 300000000,
+  4: 200000000,
+  5: 100000000
+};
+
+const RANK_6_15_REWARD = 75000000;
+
+function randomId(length = 10) {
+  return crypto
+    .randomBytes(Math.ceil(length / 2))
+    .toString("hex")
+    .slice(0, length)
+    .toUpperCase();
+}
+
+function createUserId() {
+  return "BD" + randomId(8);
+}
+
+function createToken() {
+  return crypto.randomBytes(32).toString("hex");
+}
+
+function normalizeAddress(address) {
+  return String(address || "").trim();
+}
+
+function isValidBep20Address(address) {
+  return /^0x[a-fA-F0-9]{40}$/.test(address);
+}
+
+function getWeekStart() {
+  const now = new Date();
+
+  const day = now.getUTCDay();
+  const diff = day === 0 ? -6 : 1 - day;
+
+  const monday = new Date(
+    Date.UTC(
+      now.getUTCFullYear(),
+      now.getUTCMonth(),
+      now.getUTCDate() + diff
+    )
+  );
+
+  return monday.toISOString().slice(0, 10);
+}
+
+function getNextMondayUTC() {
+  const now = new Date();
+
+  const day = now.getUTCDay();
+  const daysUntilMonday = day === 0 ? 1 : 8 - day;
+
+  const nextMonday = new Date(
+    Date.UTC(
+      now.getUTCFullYear(),
+      now.getUTCMonth(),
+      now.getUTCDate() + daysUntilMonday
+    )
+  );
+
+  return nextMonday.toISOString();
+}
+
+async function query(text, params = []) {
+  return pool.query(text, params);
+}
+
+async function initializeDatabase() {
+  const client = await pool.connect();
+
+  try {
+    await client.query("BEGIN");
+
+    if (RESET_DATABASE_ON_START) {
+      console.log("RESET_DATABASE_ON_START=true");
+      console.log("Removing old application data...");
+
+      await client.query(`
+        DROP TABLE IF EXISTS ad_sessions CASCADE;
+        DROP TABLE IF EXISTS withdrawals CASCADE;
+        DROP TABLE IF EXISTS users CASCADE;
+        DROP TABLE IF EXISTS app_settings CASCADE;
+      `);
+    }
+
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS users (
+        id SERIAL PRIMARY KEY,
+        user_id VARCHAR(32) UNIQUE NOT NULL,
+        balance BIGINT NOT NULL DEFAULT 0,
+        weekly_points INTEGER NOT NULL DEFAULT 0,
+        weekly_ads INTEGER NOT NULL DEFAULT 0,
+        total_ads INTEGER NOT NULL DEFAULT 0,
+        qualified BOOLEAN NOT NULL DEFAULT FALSE,
+        created_at TIMESTAMP DEFAULT NOW(),
+        updated_at TIMESTAMP DEFAULT NOW()
+      );
+    `);
+
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS withdrawals (
+        id SERIAL PRIMARY KEY,
+        user_id VARCHAR(32) NOT NULL,
+        address VARCHAR(42) NOT NULL,
+        amount BIGINT NOT NULL,
+        status VARCHAR(20) NOT NULL DEFAULT 'pending',
+        admin_note TEXT DEFAULT '',
+        created_at TIMESTAMP DEFAULT NOW(),
+        updated_at TIMESTAMP DEFAULT NOW()
+      );
+    `);
+
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS ad_sessions (
+        id SERIAL PRIMARY KEY,
+        session_token VARCHAR(100) UNIQUE NOT NULL,
+        user_id VARCHAR(32) NOT NULL,
+        started_at TIMESTAMP NOT NULL,
+        claimed BOOLEAN NOT NULL DEFAULT FALSE,
+        created_at TIMESTAMP DEFAULT NOW()
+      );
+    `);
+
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS app_settings (
+        id INTEGER PRIMARY KEY,
+        countdown_text VARCHAR(100) NOT NULL DEFAULT '7 day left',
+        week_start DATE NOT NULL,
+        updated_at TIMESTAMP DEFAULT NOW()
+      );
+    `);
+
+    const weekStart = getWeekStart();
+
+    await client.query(`
+      INSERT INTO app_settings (id, countdown_text, week_start)
+      VALUES (1, '7 day left', $1)
+      ON CONFLICT (id)
+      DO NOTHING;
+    `, [weekStart]);
+
+    await client.query("COMMIT");
+
+    console.log("Database initialized successfully.");
+  } catch (error) {
+    await client.query("ROLLBACK");
+    console.error("Database initialization error:", error);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+function requireUser(req, res, next) {
+  const auth = req.headers.authorization || "";
+
+  if (!auth.startsWith("Bearer ")) {
+    return res.status(401).json({
+      success: false,
+      message: "Unauthorized"
+    });
+  }
+
+  const token = auth.replace("Bearer ", "").trim();
+  const session = USER_SESSIONS.get(token);
+
+  if (!session) {
+    return res.status(401).json({
+      success: false,
+      message: "Session expired"
+    });
+  }
+
+  req.userId = session.userId;
+  next();
+}
+
+function requireAdmin(req, res, next) {
+  const auth = req.headers.authorization || "";
+
+  if (!auth.startsWith("Bearer ")) {
+    return res.status(401).json({
+      success: false,
+      message: "Admin login required"
+    });
+  }
+
+  const token = auth.replace("Bearer ", "").trim();
+
+  if (!ADMIN_SESSIONS.has(token)) {
+    return res.status(401).json({
+      success: false,
+      message: "Invalid admin session"
+    });
+  }
+
+  next();
+}
+
+app.get("/", (req, res) => {
+  res.json({
+    status: "Active",
+    app: "BABYDOGE Weekly Contest Backend",
+    version: "1.0.0"
+  });
+});
+
+app.get("/api/config", async (req, res) => {
+  try {
+    const settings = await query(`
+      SELECT countdown_text
+      FROM app_settings
+      WHERE id = 1
+    `);
+
+    res.json({
+      success: true,
+      adDirectLink: AD_DIRECT_LINK,
+      adMinimumSeconds: AD_MIN_SECONDS,
+      minWithdrawal: MIN_WITHDRAWAL,
+      qualifyAds: ADS_TO_QUALIFY,
+      prizePool: WEEKLY_PRIZE_POOL,
+      countdownText:
+        settings.rows[0]?.countdown_text || "7 day left"
+    });
+  } catch (error) {
+    console.error(error);
+
+    res.status(500).json({
+      success: false,
+      message: "Failed to load configuration"
+    });
+  }
+});
+
+/* =========================
+   USER
+========================= */
+
+app.post("/api/user/create", async (req, res) => {
+  try {
+    let userId = String(req.body.userId || "").trim();
+
+    if (userId) {
+      const existing = await query(
+        `SELECT * FROM users WHERE user_id = $1`,
+        [userId]
+      );
+
+      if (existing.rows.length) {
+        const token = createToken();
+
+        USER_SESSIONS.set(token, {
+          userId,
+          createdAt: Date.now()
+        });
+
+        return res.json({
+          success: true,
+          user: existing.rows[0],
+          token
+        });
+      }
+    }
+
+    let newUserId;
+
+    while (true) {
+      newUserId = createUserId();
+
+      const exists = await query(
+        `SELECT id FROM users WHERE user_id = $1`,
+        [newUserId]
+      );
+
+      if (!exists.rows.length) break;
+    }
+
+    const created = await query(`
+      INSERT INTO users (
+        user_id,
+        balance,
+        weekly_points,
+        weekly_ads,
+        total_ads,
+        qualified
+      )
+      VALUES ($1, 0, 0, 0, 0, false)
+      RETURNING *
+    `, [newUserId]);
+
+    const token = createToken();
+
+    USER_SESSIONS.set(token, {
+      userId: newUserId,
+      createdAt: Date.now()
+    });
+
+    res.json({
+      success: true,
+      user: created.rows[0],
+      token
+    });
+  } catch (error) {
+    console.error(error);
+
+    res.status(500).json({
+      success: false,
+      message: "Failed to create user"
+    });
+  }
+});
+
+app.get("/api/user/me", requireUser, async (req, res) => {
+  try {
+    const result = await query(
+      `SELECT * FROM users WHERE user_id = $1`,
+      [req.userId]
+    );
+
+    if (!result.rows.length) {
+      return res.status(404).json({
+        success: false,
+        message: "User not found"
+      });
+    }
+
+    res.json({
+      success: true,
+      user: result.rows[0]
+    });
+  } catch (error) {
+    console.error(error);
+
+    res.status(500).json({
+      success: false,
+      message: "Failed to load user"
+    });
+  }
+});
+
+/* =========================
+   ADS
+========================= */
+
+app.post("/api/ad/start", requireUser, async (req, res) => {
+  try {
+    if (!AD_DIRECT_LINK) {
+      return res.status(500).json({
+        success: false,
+        message: "Ad direct link is not configured."
+      });
+    }
+
+    const sessionToken = createToken();
+
+    await query(`
+      INSERT INTO ad_sessions (
+        session_token,
+        user_id,
+        started_at,
+        claimed
+      )
+      VALUES ($1, $2, NOW(), false)
+    `, [
+      sessionToken,
+      req.userId
+    ]);
+
+    res.json({
+      success: true,
+      sessionToken,
+      adUrl: AD_DIRECT_LINK,
+      minimumSeconds: AD_MIN_SECONDS
+    });
+  } catch (error) {
+    console.error(error);
+
+    res.status(500).json({
+      success: false,
+      message: "Could not start advertisement"
+    });
+  }
+});
+
+app.post("/api/ad/claim", requireUser, async (req, res) => {
+  const client = await pool.connect();
+
+  try {
+    const { sessionToken } = req.body;
+
+    if (!sessionToken) {
+      return res.status(400).json({
+        success: false,
+        message: "Ad session missing"
+      });
+    }
+
+    await client.query("BEGIN");
+
+    const sessionResult = await client.query(`
+      SELECT *
+      FROM ad_sessions
+      WHERE session_token = $1
+        AND user_id = $2
+      FOR UPDATE
+    `, [
+      sessionToken,
+      req.userId
+    ]);
+
+    if (!sessionResult.rows.length) {
+      await client.query("ROLLBACK");
+
+      return res.status(400).json({
+        success: false,
+        message: "Invalid ad session"
+      });
+    }
+
+    const session = sessionResult.rows[0];
+
+    if (session.claimed) {
+      await client.query("ROLLBACK");
+
+      return res.status(400).json({
+        success: false,
+        message: "This ad has already been claimed"
+      });
+    }
+
+    const started = new Date(session.started_at);
+    const now = new Date();
+
+    const elapsedSeconds =
+      (now.getTime() - started.getTime()) / 1000;
+
+    if (elapsedSeconds < AD_MIN_SECONDS) {
+      await client.query("ROLLBACK");
+
+      return res.json({
+        success: true,
+        rewarded: false,
+        elapsedSeconds: Math.floor(elapsedSeconds),
+        message: "Watch ads for minimum 15 seconds."
+      });
+    }
+
+    const updated = await client.query(`
+      UPDATE users
+      SET
+        weekly_points = weekly_points + 1,
+        weekly_ads = weekly_ads + 1,
+        total_ads = total_ads + 1,
+        qualified = CASE
+          WHEN weekly_ads + 1 >= $2 THEN TRUE
+          ELSE qualified
+        END,
+        updated_at = NOW()
+      WHERE user_id = $1
+      RETURNING *
+    `, [
+      req.userId,
+      ADS_TO_QUALIFY
+    ]);
+
+    await client.query(`
+      UPDATE ad_sessions
+      SET claimed = true
+      WHERE session_token = $1
+    `, [sessionToken]);
+
+    await client.query("COMMIT");
+
+    res.json({
+      success: true,
+      rewarded: true,
+      reward: 1,
+      user: updated.rows[0],
+      message: "+1 point added"
+    });
+  } catch (error) {
+    await client.query("ROLLBACK");
+
+    console.error(error);
+
+    res.status(500).json({
+      success: false,
+      message: "Failed to claim ad reward"
+    });
+  } finally {
+    client.release();
+  }
+});
+
+/* =========================
+   LEADERBOARD
+========================= */
+
+app.get("/api/leaderboard", requireUser, async (req, res) => {
+  try {
+    const users = await query(`
+      SELECT
+        user_id,
+        weekly_points,
+        weekly_ads,
+        qualified
+      FROM users
+      ORDER BY weekly_points DESC, created_at ASC
+    `);
+
+    const leaderboard = users.rows.map((user, index) => {
+      const rank = index + 1;
+
+      let reward = 0;
+
+      if (rank <= 5) {
+        reward = RANK_REWARDS[rank];
+      } else if (rank >= 6 && rank <= 15) {
+        reward = RANK_6_15_REWARD;
+      }
+
+      return {
+        rank,
+        userId: user.user_id,
+        points: user.weekly_points,
+        ads: user.weekly_ads,
+        qualified: user.qualified,
+        reward
+      };
+    });
+
+    const settings = await query(`
+      SELECT countdown_text
+      FROM app_settings
+      WHERE id = 1
+    `);
+
+    res.json({
+      success: true,
+      prizePool: WEEKLY_PRIZE_POOL,
+      countdownText:
+        settings.rows[0]?.countdown_text || "7 day left",
+      leaderboard
+    });
+  } catch (error) {
+    console.error(error);
+
+    res.status(500).json({
+      success: false,
+      message: "Failed to load leaderboard"
+    });
+  }
+});
+
+/* =========================
+   WITHDRAW
+========================= */
+
+app.post("/api/withdraw", requireUser, async (req, res) => {
+  const client = await pool.connect();
+
+  try {
+    const address = normalizeAddress(req.body.address);
+    const amount = Number(req.body.amount);
+
+    if (!isValidBep20Address(address)) {
+      return res.status(400).json({
+        success: false,
+        message: "Enter a valid BEP-20 address."
+      });
+    }
+
+    if (!Number.isSafeInteger(amount)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid withdrawal amount."
+      });
+    }
+
+    if (amount < MIN_WITHDRAWAL) {
+      return res.status(400).json({
+        success: false,
+        message: `Minimum withdrawal is ${MIN_WITHDRAWAL.toLocaleString()} BABYDOGE.`
+      });
+    }
+
+    await client.query("BEGIN");
+
+    const userResult = await client.query(`
+      SELECT *
+      FROM users
+      WHERE user_id = $1
+      FOR UPDATE
+    `, [req.userId]);
+
+    if (!userResult.rows.length) {
+      await client.query("ROLLBACK");
+
+      return res.status(404).json({
+        success: false,
+        message: "User not found."
+      });
+    }
+
+    const user = userResult.rows[0];
+
+    if (Number(user.balance) < amount) {
+      await client.query("ROLLBACK");
+
+      return res.status(400).json({
+        success: false,
+        message: "Insufficient BABYDOGE balance."
+      });
+    }
+
+    await client.query(`
+      UPDATE users
+      SET
+        balance = balance - $1,
+        updated_at = NOW()
+      WHERE user_id = $2
+    `, [
+      amount,
+      req.userId
+    ]);
+
+    const withdrawal = await client.query(`
+      INSERT INTO withdrawals (
+        user_id,
+        address,
+        amount,
+        status
+      )
+      VALUES ($1, $2, $3, 'pending')
+      RETURNING *
+    `, [
+      req.userId,
+      address,
+      amount
+    ]);
+
+    await client.query("COMMIT");
+
+    res.json({
+      success: true,
+      withdrawal: withdrawal.rows[0]
+    });
+  } catch (error) {
+    await client.query("ROLLBACK");
+
+    console.error(error);
+
+    res.status(500).json({
+      success: false,
+      message: "Withdrawal failed."
+    });
+  } finally {
+    client.release();
+  }
+});
+
+app.get("/api/withdrawals", requireUser, async (req, res) => {
+  try {
+    const result = await query(`
+      SELECT *
+      FROM withdrawals
+      WHERE user_id = $1
+      ORDER BY created_at DESC
+    `, [req.userId]);
+
+    res.json({
+      success: true,
+      withdrawals: result.rows
+    });
+  } catch (error) {
+    console.error(error);
+
+    res.status(500).json({
+      success: false,
+      message: "Failed to load withdrawals."
+    });
+  }
+});
+
+/* =========================
+   ADMIN LOGIN
+========================= */
+
+app.post("/api/admin/login", async (req, res) => {
+  try {
+    const password = String(req.body.password || "");
+
+    if (password !== ADMIN_PASSWORD) {
+      return res.status(401).json({
+        success: false,
+        message: "Wrong password."
+      });
+    }
+
+    const token = createToken();
+
+    ADMIN_SESSIONS.set(token, {
+      createdAt: Date.now()
+    });
+
+    res.json({
+      success: true,
+      token
+    });
+  } catch (error) {
+    console.error(error);
+
+    res.status(500).json({
+      success: false,
+      message: "Admin login failed."
+    });
+  }
+});
+
+/* =========================
+   ADMIN STATS
+========================= */
+
+app.get("/api/admin/stats", requireAdmin, async (req, res) => {
+  try {
+    const users = await query(`
+      SELECT
+        COUNT(*) AS total_users,
+        COALESCE(SUM(weekly_ads), 0) AS weekly_ads,
+        COALESCE(SUM(total_ads), 0) AS total_ads,
+        COALESCE(SUM(balance), 0) AS total_balance,
+        COALESCE(SUM(weekly_points), 0) AS total_points,
+        COALESCE(SUM(CASE WHEN qualified THEN 1 ELSE 0 END), 0) AS qualified_users
+      FROM users
+    `);
+
+    const withdrawals = await query(`
+      SELECT
+        COUNT(*) AS total_withdrawals,
+        COALESCE(SUM(amount), 0) AS total_withdrawal_amount
+      FROM withdrawals
+    `);
+
+    const pending = await query(`
+      SELECT COUNT(*) AS pending
+      FROM withdrawals
+      WHERE status = 'pending'
+    `);
+
+    const settings = await query(`
+      SELECT *
+      FROM app_settings
+      WHERE id = 1
+    `);
+
+    res.json({
+      success: true,
+      users: users.rows[0],
+      withdrawals: withdrawals.rows[0],
+      pendingWithdrawals: pending.rows[0].pending,
+      settings: settings.rows[0]
+    });
+  } catch (error) {
+    console.error(error);
+
+    res.status(500).json({
+      success: false,
+      message: "Failed to load admin stats."
+    });
+  }
+});
+
+/* =========================
+   ADMIN USERS
+========================= */
+
+app.get("/api/admin/users", requireAdmin, async (req, res) => {
+  try {
+    const result = await query(`
+      SELECT *
+      FROM users
+      ORDER BY weekly_points DESC, created_at ASC
+    `);
+
+    res.json({
+      success: true,
+      users: result.rows
+    });
+  } catch (error) {
+    console.error(error);
+
+    res.status(500).json({
+      success: false,
+      message: "Failed to load users."
+    });
+  }
+});
+
+/* =========================
+   ADMIN ADD BALANCE
+========================= */
+
+app.post("/api/admin/add-balance", requireAdmin, async (req, res) => {
+  try {
+    const userId = String(req.body.userId || "").trim();
+    const amount = Number(req.body.amount);
+
+    if (!userId) {
+      return res.status(400).json({
+        success: false,
+        message: "User ID required."
+      });
+    }
+
+    if (!Number.isSafeInteger(amount) || amount <= 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid amount."
+      });
+    }
+
+    const result = await query(`
+      UPDATE users
+      SET
+        balance = balance + $1,
+        updated_at = NOW()
+      WHERE user_id = $2
+      RETURNING *
+    `, [
+      amount,
+      userId
+    ]);
+
+    if (!result.rows.length) {
+      return res.status(404).json({
+        success: false,
+        message: "User not found."
+      });
+    }
+
+    res.json({
+      success: true,
+      user: result.rows[0]
+    });
+  } catch (error) {
+    console.error(error);
+
+    res.status(500).json({
+      success: false,
+      message: "Could not add balance."
+    });
+  }
+});
+
+/* =========================
+   ADMIN WITHDRAWALS
+========================= */
+
+app.get("/api/admin/withdrawals", requireAdmin, async (req, res) => {
+  try {
+    const result = await query(`
+      SELECT *
+      FROM withdrawals
+      ORDER BY created_at DESC
+    `);
+
+    res.json({
+      success: true,
+      withdrawals: result.rows
+    });
+  } catch (error) {
+    console.error(error);
+
+    res.status(500).json({
+      success: false,
+      message: "Failed to load withdrawal requests."
+    });
+  }
+});
+
+app.post(
+  "/api/admin/withdrawal/status",
+  requireAdmin,
+  async (req, res) => {
+    try {
+      const id = Number(req.body.id);
+      const status = String(req.body.status || "").toLowerCase();
+      const adminNote = String(req.body.adminNote || "");
+
+      const allowed = [
+        "pending",
+        "completed",
+        "rejected"
+      ];
+
+      if (!Number.isInteger(id) || !allowed.includes(status)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid request."
+        });
+      }
+
+      const result = await query(`
+        UPDATE withdrawals
+        SET
+          status = $1,
+          admin_note = $2,
+          updated_at = NOW()
+        WHERE id = $3
+        RETURNING *
+      `, [
+        status,
+        adminNote,
+        id
+      ]);
+
+      if (!result.rows.length) {
+        return res.status(404).json({
+          success: false,
+          message: "Withdrawal not found."
+        });
+      }
+
+      res.json({
+        success: true,
+        withdrawal: result.rows[0]
+      });
+    } catch (error) {
+      console.error(error);
+
+      res.status(500).json({
+        success: false,
+        message: "Could not update withdrawal."
+      });
+    }
+  }
+);
+
+/* =========================
+   ADMIN COUNTDOWN
+========================= */
+
+app.post("/api/admin/countdown", requireAdmin, async (req, res) => {
+  try {
+    const countdownText = String(
+      req.body.countdownText || ""
+    ).trim();
+
+    if (!countdownText) {
+      return res.status(400).json({
+        success: false,
+        message: "Countdown text required."
+      });
+    }
+
+    const result = await query(`
+      UPDATE app_settings
+      SET
+        countdown_text = $1,
+        updated_at = NOW()
+      WHERE id = 1
+      RETURNING *
+    `, [countdownText]);
+
+    res.json({
+      success: true,
+      settings: result.rows[0]
+    });
+  } catch (error) {
+    console.error(error);
+
+    res.status(500).json({
+      success: false,
+      message: "Could not update countdown."
+    });
+  }
+});
+
+/* =========================
+   ADMIN RESET LEADERBOARD
+========================= */
+
+app.post("/api/admin/reset-leaderboard", requireAdmin, async (req, res) => {
+  const client = await pool.connect();
+
+  try {
+    await client.query("BEGIN");
+
+    await client.query(`
+      UPDATE users
+      SET
+        weekly_points = 0,
+        weekly_ads = 0,
+        qualified = false,
+        updated_at = NOW()
+    `);
+
+    await client.query(`
+      DELETE FROM ad_sessions
+    `);
+
+    await client.query(`
+      UPDATE app_settings
+      SET
+        week_start = CURRENT_DATE,
+        countdown_text = '7 day left',
+        updated_at = NOW()
+      WHERE id = 1
+    `);
+
+    await client.query("COMMIT");
+
+    res.json({
+      success: true,
+      message: "Leaderboard reset successfully."
+    });
+  } catch (error) {
+    await client.query("ROLLBACK");
+
+    console.error(error);
+
+    res.status(500).json({
+      success: false,
+      message: "Leaderboard reset failed."
+    });
+  } finally {
+    client.release();
+  }
+});
+
+/* =========================
+   START
+========================= */
+
+initializeDatabase()
+  .then(() => {
+    app.listen(PORT, () => {
+      console.log(`BABYDOGE backend running on port ${PORT}`);
+    });
+  })
+  .catch((error) => {
+    console.error("Server startup failed:", error);
+    process.exit(1);
+  });
