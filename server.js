@@ -1,1346 +1,387 @@
-const express = require("express");
-const cors = require("cors");
-const { Pool } = require("pg");
-const crypto = require("crypto");
+const express=require("express");
+const cors=require("cors");
+const helmet=require("helmet");
+const rateLimit=require("express-rate-limit");
+const {Pool}=require("pg");
+const crypto=require("crypto");
 
-const app = express();
+const app=express();
+const PORT=process.env.PORT||10000;
+const DATABASE_URL=process.env.DATABASE_URL;
+const ADMIN_PASSWORD=process.env.ADMIN_PASSWORD||"Bhavy0122@";
+const SESSION_SECRET=process.env.SESSION_SECRET;
+if(!DATABASE_URL)throw new Error("DATABASE_URL environment variable is required");
+if(!SESSION_SECRET)throw new Error("SESSION_SECRET environment variable is required");
 
-app.use(cors());
-app.use(express.json({ limit: "1mb" }));
+const pool=new Pool({connectionString:DATABASE_URL,ssl:{rejectUnauthorized:false},max:10,idleTimeoutMillis:30000,connectionTimeoutMillis:10000});
+app.set("trust proxy",1);
+app.use(helmet({crossOriginResourcePolicy:false}));
+app.use(cors({origin:true,credentials:false,methods:["GET","POST","OPTIONS"],allowedHeaders:["Content-Type","X-Account-Token","X-Admin-Token"]}));
+app.use(express.json({limit:"30kb"}));
+app.use("/api/",rateLimit({windowMs:60000,limit:240,standardHeaders:true,legacyHeaders:false}));
 
-const PORT = process.env.PORT || 10000;
+const TAP_REWARD=200000;
+const DAILY_TAP_LIMIT=100;
+const AD_REWARD=200000;
+const AD_MIN_MS=15000;
+const CONTEST_AD_MIN_MS=15000;
+const TASK_DEFAULT_REWARD=500000;
+const MIN_WITHDRAW=80000000;
+const WEEKLY_PRIZES={1:300000000,2:200000000,3:100000000};
+for(let i=4;i<=20;i++)WEEKLY_PRIZES[i]=10000000;
 
-const DATABASE_URL = process.env.DATABASE_URL;
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "Bhavy0122@";
-const AD_DIRECT_LINK = process.env.AD_DIRECT_LINK || "";
-// Database reset is intentionally disabled in production code.
-// Never drop user balances, points, sessions, or withdrawals on a Render restart.
-const RESET_DATABASE_ON_START = false;
-if (String(process.env.RESET_DATABASE_ON_START || "false").toLowerCase() === "true") {
-  console.warn("RESET_DATABASE_ON_START=true was ignored to protect existing application data.");
+function normalize(v){return String(v??"").trim().replace(/\s+/g," ")}
+function validName(v){return v.length>=2&&v.length<=40&&/^[\p{L}\p{N} ._-]+$/u.test(v)}
+function sign(v){return crypto.createHmac("sha256",SESSION_SECRET).update(v).digest("hex")}
+function tokenFor(id){const p=`${id}.${Date.now()}`;return `${p}.${sign(p)}`}
+function verifyToken(t){try{if(!t)return null;const p=String(t).split(".");if(p.length!==3)return null;const[id,issued,sig]=p;if(!/^\d+$/.test(id)||!/^\d+$/.test(issued))return null;if(Date.now()-Number(issued)>180*24*60*60*1000)return null;const exp=sign(`${id}.${issued}`);if(sig.length!==exp.length||!crypto.timingSafeEqual(Buffer.from(sig),Buffer.from(exp)))return null;return Number(id)}catch{return null}}
+function accountId(req){return verifyToken(req.headers["x-account-token"])}
+function requireAdmin(req,res,next){const t=String(req.headers["x-admin-token"]||"");const exp=sign("admin:"+ADMIN_PASSWORD);try{if(!t||t.length!==exp.length||!crypto.timingSafeEqual(Buffer.from(t),Buffer.from(exp)))return res.status(401).json({ok:false,error:"Admin authentication required."});next()}catch{return res.status(401).json({ok:false,error:"Admin authentication required."})}}
+
+async function ensureDaily(id){
+ await pool.query(`UPDATE job_accounts SET daily_tap_count=0,daily_tap_date=CURRENT_DATE WHERE id=$1 AND daily_tap_date IS DISTINCT FROM CURRENT_DATE`,[id]);
+}
+async function payload(id){
+ await ensureDaily(id);
+ const r=await pool.query(`SELECT id,user_code,name,coin_balance,ads_count,ad_earnings,points,daily_tap_count,verified,created_at,last_active_at
+ FROM job_accounts WHERE id=$1 AND is_active=TRUE`,[id]);
+ if(!r.rows[0])return null;
+ const x=r.rows[0];
+ return {id:Number(x.id),userId:String(x.user_code),name:x.name,coinBalance:Number(x.coin_balance||0),adsCount:Number(x.ads_count||0),adEarnings:Number(x.ad_earnings||0),points:Number(x.points||0),dailyTapCount:Number(x.daily_tap_count||0),verified:!!x.verified,createdAt:x.created_at,lastActiveAt:x.last_active_at};
+}
+async function requireAccount(req,res,next){
+ const id=accountId(req);if(!id)return res.status(401).json({ok:false,error:"Account session expired. Please create an account again."});
+ try{const a=await payload(id);if(!a)return res.status(401).json({ok:false,error:"Account not found."});req.account=a;await pool.query("UPDATE job_accounts SET last_active_at=NOW() WHERE id=$1",[id]);next()}
+ catch(e){console.error(e);res.status(500).json({ok:false,error:"Server error."})}
+}
+async function newUserCode(){
+ for(let i=0;i<20;i++){
+  const code=String(Math.floor(100000000+Math.random()*900000000));
+  const r=await pool.query("SELECT 1 FROM job_accounts WHERE user_code=$1",[code]);
+  if(!r.rows[0])return code;
+ }
+ throw new Error("Could not generate user ID.");
 }
 
-if (!DATABASE_URL) {
-  console.error("DATABASE_URL environment variable is missing.");
-  process.exit(1);
+async function initDb(){
+ await pool.query(`CREATE TABLE IF NOT EXISTS job_accounts(
+ id BIGSERIAL PRIMARY KEY,name VARCHAR(40) NOT NULL,name_key VARCHAR(40) NOT NULL,
+ user_code VARCHAR(20) UNIQUE,
+ coin_balance BIGINT NOT NULL DEFAULT 0,
+ ads_count BIGINT NOT NULL DEFAULT 0,
+ ad_earnings BIGINT NOT NULL DEFAULT 0,
+ points BIGINT NOT NULL DEFAULT 0,
+ daily_tap_count INTEGER NOT NULL DEFAULT 0,
+ daily_tap_date DATE NOT NULL DEFAULT CURRENT_DATE,
+ verified BOOLEAN NOT NULL DEFAULT TRUE,
+ is_active BOOLEAN NOT NULL DEFAULT TRUE,
+ created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),last_active_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
+
+ for(const sql of [
+  "ALTER TABLE job_accounts ADD COLUMN IF NOT EXISTS user_code VARCHAR(20)",
+  "ALTER TABLE job_accounts ADD COLUMN IF NOT EXISTS coin_balance BIGINT NOT NULL DEFAULT 0",
+  "ALTER TABLE job_accounts ADD COLUMN IF NOT EXISTS ads_count BIGINT NOT NULL DEFAULT 0",
+  "ALTER TABLE job_accounts ADD COLUMN IF NOT EXISTS ad_earnings BIGINT NOT NULL DEFAULT 0",
+  "ALTER TABLE job_accounts ADD COLUMN IF NOT EXISTS points BIGINT NOT NULL DEFAULT 0",
+  "ALTER TABLE job_accounts ADD COLUMN IF NOT EXISTS daily_tap_count INTEGER NOT NULL DEFAULT 0",
+  "ALTER TABLE job_accounts ADD COLUMN IF NOT EXISTS daily_tap_date DATE NOT NULL DEFAULT CURRENT_DATE",
+  "ALTER TABLE job_accounts ADD COLUMN IF NOT EXISTS verified BOOLEAN NOT NULL DEFAULT TRUE",
+  "ALTER TABLE job_accounts ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE",
+  "ALTER TABLE job_accounts ADD COLUMN IF NOT EXISTS last_active_at TIMESTAMPTZ NOT NULL DEFAULT NOW()",
+  "ALTER TABLE job_accounts ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()"
+ ]){try{await pool.query(sql)}catch(e){if(!String(e.message).includes("already exists"))throw e}}
+ await pool.query("CREATE UNIQUE INDEX IF NOT EXISTS job_accounts_user_code_idx ON job_accounts(user_code) WHERE user_code IS NOT NULL");
+ await pool.query("UPDATE job_accounts SET user_code=LPAD(FLOOR(RANDOM()*900000000+100000000)::text,9,'0') WHERE user_code IS NULL");
+
+ await pool.query(`CREATE TABLE IF NOT EXISTS withdrawals(
+ id BIGSERIAL PRIMARY KEY,account_id BIGINT NOT NULL REFERENCES job_accounts(id) ON DELETE CASCADE,
+ address TEXT NOT NULL,amount BIGINT NOT NULL CHECK(amount>=${MIN_WITHDRAW}),
+ status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','completed','rejected')),
+ created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
+ await pool.query("ALTER TABLE withdrawals ADD COLUMN IF NOT EXISTS address TEXT");
+ await pool.query("ALTER TABLE withdrawals ADD COLUMN IF NOT EXISTS amount BIGINT");
+ await pool.query("ALTER TABLE withdrawals ADD COLUMN IF NOT EXISTS status VARCHAR(20) DEFAULT 'pending'");
+ try{await pool.query("UPDATE withdrawals SET address=COALESCE(address,binance_id) WHERE address IS NULL")}catch{}
+ try{await pool.query("ALTER TABLE withdrawals ALTER COLUMN binance_id DROP NOT NULL")}catch{}
+ try{await pool.query("ALTER TABLE withdrawals ALTER COLUMN address SET NOT NULL")}catch{}
+ await pool.query("CREATE INDEX IF NOT EXISTS withdrawals_account_idx ON withdrawals(account_id,created_at DESC)");
+
+ await pool.query(`CREATE TABLE IF NOT EXISTS tasks(
+ id BIGSERIAL PRIMARY KEY,name VARCHAR(120) NOT NULL,link TEXT NOT NULL,reward BIGINT NOT NULL CHECK(reward>0),
+ is_active BOOLEAN NOT NULL DEFAULT TRUE,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
+ await pool.query(`CREATE TABLE IF NOT EXISTS task_claims(
+ id BIGSERIAL PRIMARY KEY,task_id BIGINT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+ account_id BIGINT NOT NULL REFERENCES job_accounts(id) ON DELETE CASCADE,claimed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+ UNIQUE(task_id,account_id))`);
+ await pool.query(`CREATE TABLE IF NOT EXISTS reward_ad_sessions(
+ account_id BIGINT PRIMARY KEY REFERENCES job_accounts(id) ON DELETE CASCADE,
+ ad_token VARCHAR(128) NOT NULL,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),started_at TIMESTAMPTZ)`);
+ await pool.query(`CREATE TABLE IF NOT EXISTS contest_ad_sessions(
+ account_id BIGINT PRIMARY KEY REFERENCES job_accounts(id) ON DELETE CASCADE,
+ ad_token VARCHAR(128) NOT NULL,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),started_at TIMESTAMPTZ)`);
+ await pool.query(`CREATE TABLE IF NOT EXISTS app_migrations(key VARCHAR(120) PRIMARY KEY,applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
+ await pool.query(`CREATE TABLE IF NOT EXISTS contest_settings(
+ id INTEGER PRIMARY KEY CHECK(id=1),days_left INTEGER NOT NULL DEFAULT 3,
+ title VARCHAR(40) NOT NULL DEFAULT 'WEEKLY CONTEST',updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
+ await pool.query("INSERT INTO contest_settings(id,days_left,title) VALUES(1,3,'WEEKLY CONTEST') ON CONFLICT(id) DO NOTHING");
+
+ const mig=await pool.query("SELECT 1 FROM app_migrations WHERE key='babydoge_rewards_v1'");
+ if(!mig.rows[0]){
+  const client=await pool.connect();
+  try{
+   await client.query("BEGIN");
+   await client.query("UPDATE job_accounts SET coin_balance=0,ads_count=0,ad_earnings=0,points=0,daily_tap_count=0,daily_tap_date=CURRENT_DATE,updated_at=NOW()");
+   await client.query("DELETE FROM reward_ad_sessions");
+   await client.query("DELETE FROM contest_ad_sessions");
+   await client.query("DELETE FROM task_claims");
+   await client.query("DELETE FROM withdrawals");
+   await client.query("DELETE FROM app_migrations WHERE key='bonk_conversion_reset_v1'");
+   await client.query("INSERT INTO app_migrations(key) VALUES('babydoge_rewards_v1')");
+   await client.query("COMMIT");
+   console.log("BABYDOGE Rewards migration applied: old earning/withdrawal state reset.");
+  }catch(e){try{await client.query("ROLLBACK")}catch{}throw e}finally{client.release()}
+ }
+
+ const clean=await pool.query("SELECT 1 FROM app_migrations WHERE key='babydoge_rewards_v2_clean_slate'");
+ if(!clean.rows[0]){
+  const client=await pool.connect();
+  try{
+   await client.query("BEGIN");
+   await client.query("DELETE FROM task_claims");
+   await client.query("DELETE FROM withdrawals");
+   await client.query("DELETE FROM reward_ad_sessions");
+   await client.query("DELETE FROM contest_ad_sessions");
+   await client.query("DELETE FROM tasks");
+   await client.query("DELETE FROM job_accounts");
+   await client.query("INSERT INTO app_migrations(key) VALUES('babydoge_rewards_v2_clean_slate')");
+   await client.query("COMMIT");
+   console.log("BABYDOGE Rewards clean-slate migration applied: previous app accounts, tasks and withdrawals removed.");
+  }catch(e){try{await client.query("ROLLBACK")}catch{}throw e}finally{client.release()}
+ }
 }
 
-const pool = new Pool({
-  connectionString: DATABASE_URL,
-  ssl: {
-    rejectUnauthorized: false
-  }
+app.get("/",(req,res)=>res.json({status:"Active",app:"BABYDOGE Rewards Backend",version:"1.1.0"}));
+app.get("/api/health",async(req,res)=>{try{await pool.query("SELECT 1");res.json({ok:true,status:"healthy"})}catch{res.status(503).json({ok:false,status:"database_unavailable"})}});
+
+app.post("/api/account",async(req,res)=>{
+ const name=normalize(req.body?.name)||"BABYDOGE User";
+ try{
+  const code=await newUserCode();
+  const r=await pool.query(`INSERT INTO job_accounts(name,name_key,user_code,verified) VALUES($1,$2,$3,TRUE) RETURNING id`,[name,name.toLowerCase(),code]);
+  const id=Number(r.rows[0].id);
+  res.status(201).json({ok:true,sessionToken:tokenFor(id),account:await payload(id)});
+ }catch(e){console.error(e);res.status(500).json({ok:false,error:"Could not create account."})}
+});
+app.get("/api/account/me",requireAccount,async(req,res)=>res.json({ok:true,account:req.account}));
+
+app.post("/api/tap",requireAccount,async(req,res)=>{
+ const client=await pool.connect();
+ try{
+  await client.query("BEGIN");
+  const r=await client.query("SELECT daily_tap_count,daily_tap_date FROM job_accounts WHERE id=$1 AND is_active=TRUE FOR UPDATE",[req.account.id]);
+  if(!r.rows[0]){await client.query("ROLLBACK");return res.status(404).json({ok:false,error:"Account not found."})}
+  let count=Number(r.rows[0].daily_tap_count||0);
+  const dayChanged=await client.query("SELECT (daily_tap_date IS DISTINCT FROM CURRENT_DATE) AS changed FROM job_accounts WHERE id=$1",[req.account.id]);
+  if(dayChanged.rows[0]?.changed){count=0;await client.query("UPDATE job_accounts SET daily_tap_count=0,daily_tap_date=CURRENT_DATE WHERE id=$1",[req.account.id])}
+  if(count>=DAILY_TAP_LIMIT){await client.query("ROLLBACK");return res.status(409).json({ok:false,error:"Daily tap limit of 100 reached. Try again tomorrow.",dailyLimitReached:true})}
+  await client.query(`UPDATE job_accounts SET daily_tap_count=daily_tap_count+1,coin_balance=coin_balance+$1,last_active_at=NOW(),updated_at=NOW() WHERE id=$2`,[TAP_REWARD,req.account.id]);
+  await client.query("COMMIT");
+  res.json({ok:true,account:await payload(req.account.id)});
+ }catch(e){try{await client.query("ROLLBACK")}catch{}console.error(e);res.status(500).json({ok:false,error:"Tap could not be processed."})}finally{client.release()}
 });
 
-
-const WEEKLY_PRIZE_POOL = 2250000000;
-const MIN_WITHDRAWAL = 75000000;
-const ADS_TO_QUALIFY = 400;
-const AD_MIN_SECONDS = 15;
-
-const RANK_REWARDS = {
-  1: 1000000000,
-  2: 750000000,
-  3: 500000000
-};
-
-function randomId(length = 10) {
-  return crypto
-    .randomBytes(Math.ceil(length / 2))
-    .toString("hex")
-    .slice(0, length)
-    .toUpperCase();
-}
-
-function createUserId() {
-  return "BD" + randomId(24);
-}
-
-function createToken() {
-  return crypto.randomBytes(32).toString("hex");
-}
-
-function normalizeEmail(value) {
-  return String(value || "").trim().toLowerCase();
-}
-
-function makePasswordHash(password) {
-  const salt = crypto.randomBytes(16).toString("hex");
-  const hash = crypto.scryptSync(String(password), salt, 64).toString("hex");
-  return `scrypt:${salt}:${hash}`;
-}
-
-function verifyPassword(password, stored) {
-  try {
-    const [scheme, salt, hash] = String(stored || "").split(":");
-    if (scheme !== "scrypt" || !salt || !hash) return false;
-    const actual = crypto.scryptSync(String(password), salt, 64);
-    const expected = Buffer.from(hash, "hex");
-    return expected.length === actual.length && crypto.timingSafeEqual(actual, expected);
-  } catch (_) {
-    return false;
+app.post("/api/reward-ad/start",requireAccount,async(req,res)=>{
+ try{
+  const token=crypto.randomBytes(24).toString("hex");
+  await pool.query(`INSERT INTO reward_ad_sessions(account_id,ad_token,created_at,started_at) VALUES($1,$2,NOW(),NOW())
+  ON CONFLICT(account_id) DO UPDATE SET ad_token=EXCLUDED.ad_token,created_at=NOW(),started_at=NOW()`,[req.account.id,token]);
+  res.json({ok:true,adToken:token,startedAt:Date.now()});
+ }catch(e){console.error(e);res.status(500).json({ok:false,error:"Could not start ad."})}
+});
+app.post("/api/reward-ad/complete",requireAccount,async(req,res)=>{
+ const client=await pool.connect();
+ try{
+  await client.query("BEGIN");
+  const s=await client.query("SELECT started_at,ad_token,(EXTRACT(EPOCH FROM (NOW()-started_at))*1000)::BIGINT AS elapsed_ms FROM reward_ad_sessions WHERE account_id=$1 AND ad_token=$2 FOR UPDATE",[req.account.id,String(req.body?.adToken||"")]);
+  if(!s.rows[0]){await client.query("ROLLBACK");return res.status(400).json({ok:false,error:"Ad session expired. Open the ad again."})}
+  if(Number(s.rows[0].elapsed_ms)<AD_MIN_MS){
+   await client.query("DELETE FROM reward_ad_sessions WHERE account_id=$1",[req.account.id]);
+   await client.query("COMMIT");
+   return res.status(400).json({ok:false,error:"Watch ads minimum 15 seconds. Reward not added."});
   }
-}
-
-function publicUser(row) {
-  return {
-    user_id: row.user_id,
-    email: row.email || null,
-    display_name: row.display_name || null,
-    balance: row.balance,
-    weekly_points: row.weekly_points,
-    weekly_ads: row.weekly_ads,
-    total_ads: row.total_ads,
-    qualified: row.qualified,
-    created_at: row.created_at
-  };
-}
-
-function normalizeAddress(address) {
-  return String(address || "").trim();
-}
-
-function isValidBep20Address(address) {
-  return /^0x[a-fA-F0-9]{40}$/.test(address);
-}
-
-function getWeekStart() {
-  const now = new Date();
-
-  const day = now.getUTCDay();
-  const diff = day === 0 ? -6 : 1 - day;
-
-  const monday = new Date(
-    Date.UTC(
-      now.getUTCFullYear(),
-      now.getUTCMonth(),
-      now.getUTCDate() + diff
-    )
-  );
-
-  return monday.toISOString().slice(0, 10);
-}
-
-function getNextMondayUTC() {
-  const now = new Date();
-
-  const day = now.getUTCDay();
-  const daysUntilMonday = day === 0 ? 1 : 8 - day;
-
-  const nextMonday = new Date(
-    Date.UTC(
-      now.getUTCFullYear(),
-      now.getUTCMonth(),
-      now.getUTCDate() + daysUntilMonday
-    )
-  );
-
-  return nextMonday.toISOString();
-}
-
-async function query(text, params = []) {
-  return pool.query(text, params);
-}
-
-async function initializeDatabase() {
-  const client = await pool.connect();
-
-  try {
-    await client.query("BEGIN");
-
-    // Existing tables and records are preserved on every startup.
-    // Weekly contest resets must use the protected /api/admin/reset-week endpoint.
-
-    await client.query(`
-      CREATE TABLE IF NOT EXISTS users (
-        id SERIAL PRIMARY KEY,
-        user_id VARCHAR(32) UNIQUE NOT NULL,
-        email VARCHAR(254) UNIQUE,
-        password_hash TEXT,
-        display_name VARCHAR(40),
-        balance BIGINT NOT NULL DEFAULT 0,
-        weekly_points INTEGER NOT NULL DEFAULT 0,
-        weekly_ads INTEGER NOT NULL DEFAULT 0,
-        total_ads INTEGER NOT NULL DEFAULT 0,
-        qualified BOOLEAN NOT NULL DEFAULT FALSE,
-        created_at TIMESTAMP DEFAULT NOW(),
-        updated_at TIMESTAMP DEFAULT NOW()
-      );
-    `);
-
-    await client.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS email VARCHAR(254)`);
-    await client.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash TEXT`);
-    await client.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS display_name VARCHAR(40)`);
-    await client.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS device_key_hash CHAR(64)`);
-    await client.query(`CREATE UNIQUE INDEX IF NOT EXISTS users_device_key_hash_unique_idx ON users (device_key_hash) WHERE device_key_hash IS NOT NULL`);
-    await client.query(`CREATE UNIQUE INDEX IF NOT EXISTS users_email_unique_idx ON users (LOWER(email)) WHERE email IS NOT NULL`);
-
-    await client.query(`
-      CREATE TABLE IF NOT EXISTS withdrawals (
-        id SERIAL PRIMARY KEY,
-        user_id VARCHAR(32) NOT NULL,
-        address VARCHAR(42) NOT NULL,
-        amount BIGINT NOT NULL,
-        status VARCHAR(20) NOT NULL DEFAULT 'pending',
-        admin_note TEXT DEFAULT '',
-        created_at TIMESTAMP DEFAULT NOW(),
-        updated_at TIMESTAMP DEFAULT NOW()
-      );
-    `);
-
-    await client.query(`
-      CREATE TABLE IF NOT EXISTS ad_sessions (
-        id SERIAL PRIMARY KEY,
-        session_token VARCHAR(100) UNIQUE NOT NULL,
-        user_id VARCHAR(32) NOT NULL,
-        started_at TIMESTAMP NOT NULL,
-        claimed BOOLEAN NOT NULL DEFAULT FALSE,
-        created_at TIMESTAMP DEFAULT NOW()
-      );
-    `);
-
-    await client.query(`
-      CREATE TABLE IF NOT EXISTS user_sessions (
-        token VARCHAR(100) PRIMARY KEY,
-        user_id VARCHAR(32) NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
-        created_at TIMESTAMP NOT NULL DEFAULT NOW()
-      );
-    `);
-
-    await client.query(`
-      CREATE TABLE IF NOT EXISTS admin_sessions (
-        token VARCHAR(100) PRIMARY KEY,
-        created_at TIMESTAMP NOT NULL DEFAULT NOW()
-      );
-    `);
-
-    await client.query(`
-      CREATE TABLE IF NOT EXISTS app_settings (
-        id INTEGER PRIMARY KEY,
-        countdown_text VARCHAR(100) NOT NULL DEFAULT '7 day left',
-        week_start DATE NOT NULL,
-        updated_at TIMESTAMP DEFAULT NOW()
-      );
-    `);
-
-    const weekStart = getWeekStart();
-
-    await client.query(`
-      INSERT INTO app_settings (id, countdown_text, week_start)
-      VALUES (1, '7 day left', $1)
-      ON CONFLICT (id)
-      DO NOTHING;
-    `, [weekStart]);
-
-    await client.query("COMMIT");
-
-    console.log("Database initialized successfully.");
-  } catch (error) {
-    await client.query("ROLLBACK");
-    console.error("Database initialization error:", error);
-    throw error;
-  } finally {
-    client.release();
-  }
-}
-
-async function requireUser(req, res, next) {
-  try {
-    const auth = req.headers.authorization || "";
-    if (!auth.startsWith("Bearer ")) {
-      return res.status(401).json({ success: false, message: "Unauthorized" });
-    }
-    const token = auth.slice(7).trim();
-    const result = await query(
-      `SELECT user_id FROM user_sessions WHERE token = $1`,
-      [token]
-    );
-    if (!result.rows.length) {
-      return res.status(401).json({ success: false, message: "Session expired" });
-    }
-    req.userId = result.rows[0].user_id;
-    next();
-  } catch (error) {
-    console.error("User authentication error:", error);
-    res.status(500).json({ success: false, message: "Authentication service unavailable" });
-  }
-}
-
-async function requireAdmin(req, res, next) {
-  try {
-    const auth = req.headers.authorization || "";
-    if (!auth.startsWith("Bearer ")) {
-      return res.status(401).json({ success: false, message: "Admin login required" });
-    }
-    const token = auth.slice(7).trim();
-    const result = await query(
-      `SELECT token FROM admin_sessions WHERE token = $1`,
-      [token]
-    );
-    if (!result.rows.length) {
-      return res.status(401).json({ success: false, message: "Invalid admin session" });
-    }
-    next();
-  } catch (error) {
-    console.error("Admin authentication error:", error);
-    res.status(500).json({ success: false, message: "Authentication service unavailable" });
-  }
-}
-
-app.get("/", (req, res) => {
-  res.json({
-    status: "Active",
-    app: "BABYDOGE Weekly Contest Backend",
-    version: "1.2.0-anonymous-safe"
-  });
+  await client.query("UPDATE job_accounts SET coin_balance=coin_balance+$1,ads_count=ads_count+1,ad_earnings=ad_earnings+$1,updated_at=NOW() WHERE id=$2",[AD_REWARD,req.account.id]);
+  await client.query("DELETE FROM reward_ad_sessions WHERE account_id=$1",[req.account.id]);
+  await client.query("COMMIT");
+  res.json({ok:true,account:await payload(req.account.id)});
+ }catch(e){try{await client.query("ROLLBACK")}catch{}console.error(e);res.status(500).json({ok:false,error:"Could not complete ad reward."})}finally{client.release()}
 });
 
-app.get("/api/health", async (req, res) => {
-  try {
-    await query("SELECT 1");
-    res.json({
-      success: true,
-      status: "healthy",
-      app: "BABYDOGE Weekly Contest Backend",
-      version: "1.2.0-anonymous-safe",
-      database: "connected",
-      userCreateRoute: "POST /api/user/guest",
-      accountSystem: "anonymous device-key recovery",
-      userSignupRoute: "POST /api/user/signup",
-      userLoginRoute: "POST /api/user/login",
-      userMeRoute: "GET /api/user/me",
-      adMinimumSeconds: AD_MIN_SECONDS
-    });
-  } catch (error) {
-    console.error("Health check failed:", error);
-    res.status(503).json({
-      success: false,
-      status: "unhealthy",
-      database: "unavailable"
-    });
-  }
+app.get("/api/contest/settings",requireAccount,async(req,res)=>{
+ try{const r=await pool.query("SELECT days_left,title FROM contest_settings WHERE id=1");const x=r.rows[0]||{days_left:3,title:"WEEKLY CONTEST"};res.json({ok:true,daysLeft:Number(x.days_left||0),title:String(x.title||"WEEKLY CONTEST")});}
+ catch(e){res.status(500).json({ok:false,error:"Could not load contest settings."})}
 });
 
-app.get("/api/config", async (req, res) => {
-  try {
-    const settings = await query(`
-      SELECT countdown_text
-      FROM app_settings
-      WHERE id = 1
-    `);
-
-    res.json({
-      success: true,
-      adDirectLink: AD_DIRECT_LINK,
-      adMinimumSeconds: AD_MIN_SECONDS,
-      minWithdrawal: MIN_WITHDRAWAL,
-      qualifyAds: ADS_TO_QUALIFY,
-      prizePool: WEEKLY_PRIZE_POOL,
-      countdownText:
-        settings.rows[0]?.countdown_text || "7 day left"
-    });
-  } catch (error) {
-    console.error(error);
-
-    res.status(500).json({
-      success: false,
-      message: "Failed to load configuration"
-    });
+app.get("/api/contest/me",requireAccount,async(req,res)=>res.json({ok:true,account:await payload(req.account.id)}));
+app.post("/api/contest-ad/start",requireAccount,async(req,res)=>{
+ try{
+  const token=crypto.randomBytes(24).toString("hex");
+  await pool.query(`INSERT INTO contest_ad_sessions(account_id,ad_token,created_at,started_at) VALUES($1,$2,NOW(),NOW())
+  ON CONFLICT(account_id) DO UPDATE SET ad_token=EXCLUDED.ad_token,created_at=NOW(),started_at=NOW()`,[req.account.id,token]);
+  res.json({ok:true,adToken:token,startedAt:Date.now()});
+ }catch(e){console.error(e);res.status(500).json({ok:false,error:"Could not start contest ad."})}
+});
+app.post("/api/contest-ad/complete",requireAccount,async(req,res)=>{
+ const client=await pool.connect();
+ try{
+  await client.query("BEGIN");
+  const s=await client.query("SELECT started_at,ad_token,(EXTRACT(EPOCH FROM (NOW()-started_at))*1000)::BIGINT AS elapsed_ms FROM contest_ad_sessions WHERE account_id=$1 AND ad_token=$2 FOR UPDATE",[req.account.id,String(req.body?.adToken||"")]);
+  if(!s.rows[0]){await client.query("ROLLBACK");return res.status(400).json({ok:false,error:"Contest ad session expired. Open the ad again."})}
+  if(Number(s.rows[0].elapsed_ms)<CONTEST_AD_MIN_MS){
+   await client.query("DELETE FROM contest_ad_sessions WHERE account_id=$1",[req.account.id]);
+   await client.query("COMMIT");
+   return res.status(400).json({ok:false,error:"Minimum 15 seconds. Point not added."});
   }
+  await client.query("UPDATE job_accounts SET points=points+1,ads_count=ads_count+1,updated_at=NOW() WHERE id=$1",[req.account.id]);
+  await client.query("DELETE FROM contest_ad_sessions WHERE account_id=$1",[req.account.id]);
+  await client.query("COMMIT");
+  res.json({ok:true,account:await payload(req.account.id)});
+ }catch(e){try{await client.query("ROLLBACK")}catch{}console.error(e);res.status(500).json({ok:false,error:"Could not add contest point."})}finally{client.release()}
+});
+app.get("/api/contest/leaderboard",requireAccount,async(req,res)=>{
+ try{
+  const r=await pool.query(`SELECT user_code,points,ads_count FROM job_accounts WHERE is_active=TRUE ORDER BY points DESC,created_at ASC LIMIT 20`);
+  res.json({ok:true,items:r.rows.map((x,i)=>({rank:i+1,userId:String(x.user_code),points:Number(x.points||0),adsCount:Number(x.ads_count||0),qualified:Number(x.points||0)>=400,reward:Number(WEEKLY_PRIZES[i+1]||0)}))});
+ }catch(e){res.status(500).json({ok:false,error:"Could not load leaderboard."})}
 });
 
-/* =========================
-   USER
-========================= */
-
-app.post("/api/user/signup", async (req, res) => {
-  const email = normalizeEmail(req.body.email);
-  const password = String(req.body.password || "");
-  const displayName = String(req.body.displayName || "").trim().slice(0, 40);
-
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    return res.status(400).json({ success: false, message: "Enter a valid email address." });
-  }
-  if (password.length < 8 || password.length > 128) {
-    return res.status(400).json({ success: false, message: "Password must be 8 to 128 characters." });
-  }
-  if (!displayName) {
-    return res.status(400).json({ success: false, message: "Enter your display name." });
-  }
-
-  const client = await pool.connect();
-  try {
-    await client.query("BEGIN");
-    const existing = await client.query("SELECT user_id FROM users WHERE LOWER(email) = $1 FOR UPDATE", [email]);
-    if (existing.rows.length) {
-      await client.query("ROLLBACK");
-      return res.status(409).json({ success: false, message: "An account with this email already exists. Please log in." });
-    }
-
-    let newUserId;
-    for (let attempt = 0; attempt < 8; attempt++) {
-      newUserId = createUserId();
-      const collision = await client.query("SELECT 1 FROM users WHERE user_id = $1", [newUserId]);
-      if (!collision.rows.length) break;
-      newUserId = null;
-    }
-    if (!newUserId) throw new Error("Could not generate a unique user ID. Please retry.");
-
-    const created = await client.query(`
-      INSERT INTO users (user_id, email, password_hash, display_name, balance, weekly_points, weekly_ads, total_ads, qualified)
-      VALUES ($1, $2, $3, $4, 0, 0, 0, 0, false)
-      RETURNING user_id, email, display_name, balance, weekly_points, weekly_ads, total_ads, qualified, created_at
-    `, [newUserId, email, makePasswordHash(password), displayName]);
-    const token = createToken();
-    await client.query("INSERT INTO user_sessions (token, user_id) VALUES ($1, $2)", [token, newUserId]);
-    await client.query("COMMIT");
-    return res.json({ success: true, user: publicUser(created.rows[0]), token });
-  } catch (error) {
-    await client.query("ROLLBACK");
-    if (error.code === "23505") return res.status(409).json({ success: false, message: "This email is already registered. Please log in." });
-    console.error("Signup error:", error);
-    return res.status(500).json({ success: false, message: "Could not create account. Please try again." });
-  } finally {
-    client.release();
-  }
+app.get("/api/tasks",requireAccount,async(req,res)=>{
+ try{
+  const r=await pool.query(`SELECT t.id,t.name,t.link,t.reward,EXISTS(SELECT 1 FROM task_claims c WHERE c.task_id=t.id AND c.account_id=$1) claimed
+  FROM tasks t WHERE t.is_active=TRUE ORDER BY t.created_at DESC`,[req.account.id]);
+  res.json({ok:true,tasks:r.rows.map(x=>({id:Number(x.id),name:x.name,link:x.link,reward:Number(x.reward),claimed:x.claimed}))});
+ }catch(e){res.status(500).json({ok:false,error:"Could not load tasks."})}
+});
+app.post("/api/tasks/:id/claim",requireAccount,async(req,res)=>{
+ const client=await pool.connect();
+ try{
+  await client.query("BEGIN");
+  const t=await client.query("SELECT id,reward FROM tasks WHERE id=$1 AND is_active=TRUE FOR UPDATE",[Number(req.params.id)]);
+  if(!t.rows[0]){await client.query("ROLLBACK");return res.status(404).json({ok:false,error:"Task not found."})}
+  const c=await client.query("SELECT 1 FROM task_claims WHERE task_id=$1 AND account_id=$2",[t.rows[0].id,req.account.id]);
+  if(c.rows[0]){await client.query("ROLLBACK");return res.status(409).json({ok:false,error:"Task already claimed."})}
+  await client.query("INSERT INTO task_claims(task_id,account_id) VALUES($1,$2)",[t.rows[0].id,req.account.id]);
+  await client.query("UPDATE job_accounts SET coin_balance=coin_balance+$1,updated_at=NOW() WHERE id=$2",[Number(t.rows[0].reward),req.account.id]);
+  await client.query("COMMIT");
+  res.json({ok:true,account:await payload(req.account.id)});
+ }catch(e){try{await client.query("ROLLBACK")}catch{}console.error(e);res.status(500).json({ok:false,error:"Could not claim task."})}finally{client.release()}
 });
 
-app.post("/api/user/login", async (req, res) => {
-  try {
-    const email = normalizeEmail(req.body.email);
-    const password = String(req.body.password || "");
-    const result = await query(`
-      SELECT user_id, email, password_hash, display_name, balance, weekly_points, weekly_ads, total_ads, qualified, created_at
-      FROM users WHERE LOWER(email) = $1 LIMIT 1
-    `, [email]);
-    if (!result.rows.length || !verifyPassword(password, result.rows[0].password_hash)) {
-      return res.status(401).json({ success: false, message: "Incorrect email or password." });
-    }
-    const user = result.rows[0];
-    const token = createToken();
-    await query("INSERT INTO user_sessions (token, user_id) VALUES ($1, $2)", [token, user.user_id]);
-    return res.json({ success: true, user: publicUser(user), token });
-  } catch (error) {
-    console.error("Login error:", error);
-    return res.status(500).json({ success: false, message: "Login service is temporarily unavailable." });
-  }
+app.post("/api/withdrawals",requireAccount,async(req,res)=>{
+ const address=normalize(req.body?.address),amount=Number(req.body?.amount);
+ if(!address||address.length<20||address.length>120)return res.status(400).json({ok:false,error:"Enter a valid BEP20 address."});
+ if(!Number.isSafeInteger(amount)||amount<MIN_WITHDRAW)return res.status(400).json({ok:false,error:"Minimum withdrawal is 80,000,000 BABYDOGE."});
+ const client=await pool.connect();
+ try{
+  await client.query("BEGIN");
+  const r=await client.query("UPDATE job_accounts SET coin_balance=coin_balance-$1,updated_at=NOW() WHERE id=$2 AND coin_balance >= $1 RETURNING id",[amount,req.account.id]);
+  if(!r.rows[0]){await client.query("ROLLBACK");return res.status(400).json({ok:false,error:"Insufficient BABYDOGE balance."})}
+  await client.query("INSERT INTO withdrawals(account_id,address,amount,status) VALUES($1,$2,$3,'pending')",[req.account.id,address,amount]);
+  await client.query("COMMIT");
+  res.json({ok:true,account:await payload(req.account.id)});
+ }catch(e){try{await client.query("ROLLBACK")}catch{}console.error(e);res.status(500).json({ok:false,error:"Could not submit withdrawal."})}finally{client.release()}
+});
+app.get("/api/withdrawals",requireAccount,async(req,res)=>{
+ try{const r=await pool.query("SELECT id,address,amount,status,created_at FROM withdrawals WHERE account_id=$1 ORDER BY created_at DESC",[req.account.id]);res.json({ok:true,items:r.rows.map(x=>({id:Number(x.id),address:x.address,amount:Number(x.amount),status:x.status,createdAt:x.created_at}))})}
+ catch(e){res.status(500).json({ok:false,error:"Could not load withdrawals."})}
 });
 
-app.post("/api/user/secure-account", requireUser, async (req, res) => {
-  const email = normalizeEmail(req.body.email);
-  const password = String(req.body.password || "");
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ success: false, message: "Enter a valid email address." });
-  if (password.length < 8 || password.length > 128) return res.status(400).json({ success: false, message: "Password must be 8 to 128 characters." });
-  try {
-    const result = await query(`UPDATE users SET email = $1, password_hash = $2, updated_at = NOW() WHERE user_id = $3 AND (email IS NULL OR email = $1) RETURNING user_id, email`, [email, makePasswordHash(password), req.userId]);
-    if (!result.rows.length) return res.status(409).json({ success: false, message: "This email is already linked to another account." });
-    return res.json({ success: true, message: "Account recovery is now protected by your email and password." });
-  } catch (error) {
-    if (error.code === "23505") return res.status(409).json({ success: false, message: "This email is already linked to another account." });
-    console.error("Secure account error:", error);
-    return res.status(500).json({ success: false, message: "Could not secure account." });
+app.post("/api/admin/login",rateLimit({windowMs:10*60*1000,limit:20}),async(req,res)=>{
+ const p=String(req.body?.password||"");const a=Buffer.from(p),b=Buffer.from(ADMIN_PASSWORD);
+ if(!p||a.length!==b.length||!crypto.timingSafeEqual(a,b))return res.status(401).json({ok:false,error:"Incorrect admin password."});
+ res.json({ok:true,adminToken:sign("admin:"+ADMIN_PASSWORD)});
+});
+app.get("/api/admin/contest/settings",requireAdmin,async(req,res)=>{
+ try{const r=await pool.query("SELECT days_left,title FROM contest_settings WHERE id=1");const x=r.rows[0]||{days_left:3,title:"WEEKLY CONTEST"};res.json({ok:true,daysLeft:Number(x.days_left||0),title:String(x.title||"WEEKLY CONTEST")});}
+ catch(e){res.status(500).json({ok:false,error:"Could not load contest settings."})}
+});
+app.post("/api/admin/contest/settings",requireAdmin,async(req,res)=>{
+ const days=Number(req.body?.daysLeft),title=normalize(req.body?.title||"WEEKLY CONTEST");
+ if(!Number.isInteger(days)||days<0||days>365)return res.status(400).json({ok:false,error:"Days left must be a whole number from 0 to 365."});
+ if(!title||title.length>40)return res.status(400).json({ok:false,error:"Contest title must be 1 to 40 characters."});
+ try{const r=await pool.query("UPDATE contest_settings SET days_left=$1,title=$2,updated_at=NOW() WHERE id=1 RETURNING days_left,title",[days,title]);const x=r.rows[0];res.json({ok:true,daysLeft:Number(x.days_left),title:String(x.title)});}
+ catch(e){res.status(500).json({ok:false,error:"Could not update contest banner."})}
+});
+app.post("/api/admin/contest/reset",requireAdmin,async(req,res)=>{
+ await pool.query("UPDATE job_accounts SET points=0,updated_at=NOW() WHERE is_active=TRUE");await pool.query("DELETE FROM contest_ad_sessions");res.json({ok:true});
+});
+app.post("/api/admin/contest/prize",requireAdmin,async(req,res)=>{
+ const userId=normalize(req.body?.userId),amount=Number(req.body?.amount);
+ if(!/^\d{9}$/.test(userId)||!Number.isSafeInteger(amount)||amount<=0)return res.status(400).json({ok:false,error:"Enter a valid 9-digit user ID and amount."});
+ const r=await pool.query("UPDATE job_accounts SET coin_balance=coin_balance+$1,updated_at=NOW() WHERE user_code=$2 AND is_active=TRUE RETURNING id",[amount,userId]);
+ if(!r.rows[0])return res.status(404).json({ok:false,error:"User not found."});res.json({ok:true});
+});
+app.get("/api/admin/withdrawals",requireAdmin,async(req,res)=>{
+ const r=await pool.query(`SELECT w.id,a.user_code,w.address,w.amount,w.status,w.created_at FROM withdrawals w JOIN job_accounts a ON a.id=w.account_id ORDER BY w.created_at DESC`);
+ res.json({ok:true,items:r.rows.map(x=>({id:Number(x.id),userId:String(x.user_code),address:x.address,amount:Number(x.amount),status:x.status,createdAt:x.created_at}))});
+});
+app.post("/api/admin/withdrawals/:id",requireAdmin,async(req,res)=>{
+ const status=String(req.body?.status||"");if(!["pending","completed","rejected"].includes(status))return res.status(400).json({ok:false,error:"Invalid status."});
+ const client=await pool.connect();
+ try{
+  await client.query("BEGIN");
+  const w=await client.query("SELECT account_id,amount,status FROM withdrawals WHERE id=$1 FOR UPDATE",[Number(req.params.id)]);
+  if(!w.rows[0]){await client.query("ROLLBACK");return res.status(404).json({ok:false,error:"Withdrawal not found."})}
+  const old=w.rows[0].status;
+  if(old!==status){
+   if(old!=="rejected"&&status==="rejected")await client.query("UPDATE job_accounts SET coin_balance=coin_balance+$1 WHERE id=$2",[Number(w.rows[0].amount),w.rows[0].account_id]);
+   if(old==="rejected"&&status!=="rejected"){const rr=await client.query("UPDATE job_accounts SET coin_balance=coin_balance-$1 WHERE id=$2 AND coin_balance >= $1 RETURNING id",[Number(w.rows[0].amount),w.rows[0].account_id]);if(!rr.rows[0]){await client.query("ROLLBACK");return res.status(400).json({ok:false,error:"User has insufficient balance to re-open this withdrawal."})}}
   }
+  await client.query("UPDATE withdrawals SET status=$1,updated_at=NOW() WHERE id=$2",[status,Number(req.params.id)]);
+  await client.query("COMMIT");res.json({ok:true});
+ }catch(e){try{await client.query("ROLLBACK")}catch{}res.status(500).json({ok:false,error:"Could not update withdrawal."})}finally{client.release()}
+});
+app.get("/api/admin/tasks",requireAdmin,async(req,res)=>{
+ const r=await pool.query("SELECT id,name,link,reward,is_active,created_at FROM tasks ORDER BY created_at DESC");
+ res.json({ok:true,tasks:r.rows.map(x=>({id:Number(x.id),name:x.name,link:x.link,reward:Number(x.reward),isActive:x.is_active,createdAt:x.created_at}))});
+});
+app.post("/api/admin/tasks",requireAdmin,async(req,res)=>{
+ const name=normalize(req.body?.name),link=normalize(req.body?.link),reward=Number(req.body?.reward||TASK_DEFAULT_REWARD);
+ if(!name||name.length>120||!/^https?:\/\/(t\.me|telegram\.me)\//i.test(link)||!Number.isSafeInteger(reward)||reward<=0)return res.status(400).json({ok:false,error:"Enter valid Telegram task name, link and reward."});
+ const r=await pool.query("INSERT INTO tasks(name,link,reward) VALUES($1,$2,$3) RETURNING id",[name,link,reward]);res.json({ok:true,id:Number(r.rows[0].id)});
+});
+app.get("/api/admin/user/:userId",requireAdmin,async(req,res)=>{
+ const r=await pool.query(`SELECT a.id,a.user_code,a.name,a.coin_balance,a.ads_count,a.ad_earnings,a.points,
+ (SELECT COALESCE(SUM(w.amount),0) FROM withdrawals w WHERE w.account_id=a.id AND w.status<>'rejected') total_withdrawn
+ FROM job_accounts a WHERE a.user_code=$1 AND a.is_active=TRUE`,[normalize(req.params.userId)]);
+ if(!r.rows[0])return res.status(404).json({ok:false,error:"User not found."});
+ const x=r.rows[0];res.json({ok:true,user:{id:Number(x.id),userId:String(x.user_code),name:x.name,coinBalance:Number(x.coin_balance),adsCount:Number(x.ads_count),adEarnings:Number(x.ad_earnings),points:Number(x.points),totalWithdrawn:Number(x.total_withdrawn)}});
+});
+app.post("/api/admin/user/:userId/reset",requireAdmin,async(req,res)=>{
+ const client=await pool.connect();
+ try{
+  await client.query("BEGIN");
+  const u=await client.query("SELECT id FROM job_accounts WHERE user_code=$1 AND is_active=TRUE FOR UPDATE",[normalize(req.params.userId)]);
+  if(!u.rows[0]){await client.query("ROLLBACK");return res.status(404).json({ok:false,error:"User not found."})}
+  const id=Number(u.rows[0].id);
+  await client.query("UPDATE job_accounts SET coin_balance=0,ads_count=0,ad_earnings=0,points=0,daily_tap_count=0,daily_tap_date=CURRENT_DATE,updated_at=NOW() WHERE id=$1",[id]);
+  await client.query("DELETE FROM withdrawals WHERE account_id=$1",[id]);
+  await client.query("DELETE FROM task_claims WHERE account_id=$1",[id]);
+  await client.query("DELETE FROM reward_ad_sessions WHERE account_id=$1",[id]);
+  await client.query("DELETE FROM contest_ad_sessions WHERE account_id=$1",[id]);
+  await client.query("COMMIT");res.json({ok:true});
+ }catch(e){try{await client.query("ROLLBACK")}catch{}res.status(500).json({ok:false,error:"Could not reset account."})}finally{client.release()}
+});
+app.get("/api/admin/stats",requireAdmin,async(req,res)=>{
+ const q=await Promise.all([
+  pool.query("SELECT COUNT(*) n FROM job_accounts WHERE is_active=TRUE"),
+  pool.query("SELECT COUNT(*) n FROM job_accounts WHERE is_active=TRUE AND verified=TRUE"),
+  pool.query("SELECT COALESCE(SUM(ads_count),0) n FROM job_accounts WHERE is_active=TRUE"),
+  pool.query("SELECT COALESCE(SUM(coin_balance),0) n FROM job_accounts WHERE is_active=TRUE"),
+  pool.query("SELECT 0 n"),
+  pool.query("SELECT COUNT(*) n FROM withdrawals WHERE status='pending'")
+ ]);
+ res.json({ok:true,totalUsers:Number(q[0].rows[0].n),verifiedUsers:Number(q[1].rows[0].n),totalAds:Number(q[2].rows[0].n),totalBalance:Number(q[3].rows[0].n),totalReferrals:0,pendingWithdrawals:Number(q[5].rows[0].n)});
 });
 
-// Anonymous account system: a random private device key silently restores the same
-// account on the same installation. The public User ID is never used as a password.
-app.post("/api/user/guest", async (req, res) => {
-  const deviceKey = String(req.body.deviceKey || "").trim().toLowerCase();
-  if (!/^[a-f0-9]{64}$/.test(deviceKey)) {
-    return res.status(400).json({ success: false, message: "Invalid device credential." });
-  }
-
-  const deviceKeyHash = crypto.createHash("sha256").update(deviceKey).digest("hex");
-  const client = await pool.connect();
-  try {
-    await client.query("BEGIN");
-
-    // First choice: restore by the private device credential.
-    let found = await client.query(
-      `SELECT user_id, email, display_name, balance, weekly_points, weekly_ads, total_ads, qualified, created_at
-       FROM users WHERE device_key_hash = $1 FOR UPDATE`,
-      [deviceKeyHash]
-    );
-
-    // Migration path: if the old bearer session is still valid, bind this device
-    // credential to that existing account instead of creating a duplicate.
-    if (!found.rows.length) {
-      const auth = req.headers.authorization || "";
-      const oldToken = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
-      if (oldToken) {
-        const oldSession = await client.query(
-          `SELECT user_id FROM user_sessions WHERE token = $1`, [oldToken]
-        );
-        if (oldSession.rows.length) {
-          const existingUser = await client.query(
-            `SELECT user_id, email, display_name, balance, weekly_points, weekly_ads, total_ads, qualified, created_at, device_key_hash
-             FROM users WHERE user_id = $1 FOR UPDATE`, [oldSession.rows[0].user_id]
-          );
-          if (existingUser.rows.length && !existingUser.rows[0].device_key_hash) {
-            const bound = await client.query(
-              `UPDATE users SET device_key_hash = $1, updated_at = NOW() WHERE user_id = $2 AND device_key_hash IS NULL
-               RETURNING user_id, email, display_name, balance, weekly_points, weekly_ads, total_ads, qualified, created_at`,
-              [deviceKeyHash, oldSession.rows[0].user_id]
-            );
-            if (bound.rows.length) found = bound;
-          }
-        }
-      }
-    }
-
-    let user;
-    if (found.rows.length) {
-      user = found.rows[0];
-    } else {
-      // Create a new account only when this private device credential is unknown.
-      let newUserId = null;
-      for (let attempt = 0; attempt < 12; attempt++) {
-        const candidate = createUserId();
-        const collision = await client.query(`SELECT 1 FROM users WHERE user_id = $1`, [candidate]);
-        if (!collision.rows.length) { newUserId = candidate; break; }
-      }
-      if (!newUserId) throw new Error("Could not generate a unique User ID.");
-      const created = await client.query(`
-        INSERT INTO users (user_id, device_key_hash, balance, weekly_points, weekly_ads, total_ads, qualified)
-        VALUES ($1, $2, 0, 0, 0, 0, false)
-        RETURNING user_id, email, display_name, balance, weekly_points, weekly_ads, total_ads, qualified, created_at
-      `, [newUserId, deviceKeyHash]);
-      user = created.rows[0];
-    }
-
-    const token = createToken();
-    await client.query(`INSERT INTO user_sessions (token, user_id) VALUES ($1, $2)`, [token, user.user_id]);
-    await client.query("COMMIT");
-    return res.json({ success: true, user: publicUser(user), token, restored: Boolean(found.rows.length) });
-  } catch (error) {
-    await client.query("ROLLBACK");
-    if (error.code === "23505") {
-      // A simultaneous request may have created/bound the same device credential.
-      try {
-        const retry = await query(
-          `SELECT user_id, email, display_name, balance, weekly_points, weekly_ads, total_ads, qualified, created_at
-           FROM users WHERE device_key_hash = $1`, [deviceKeyHash]
-        );
-        if (retry.rows.length) {
-          const token = createToken();
-          await query(`INSERT INTO user_sessions (token, user_id) VALUES ($1, $2)`, [token, retry.rows[0].user_id]);
-          return res.json({ success: true, user: publicUser(retry.rows[0]), token, restored: true });
-        }
-      } catch (retryError) { console.error("Guest recovery retry failed:", retryError); }
-    }
-    console.error("Guest account initialization error:", error);
-    return res.status(500).json({ success: false, message: "Could not safely initialize your account. Please retry." });
-  } finally {
-    client.release();
-  }
-});
-
-// Older frontend builds should move to /api/user/guest. Keep this route explicit
-// so stale clients receive a clear response rather than a misleading missing route.
-app.post("/api/user/create", (req, res) => {
-  return res.status(410).json({ success: false, message: "Please refresh the app to use secure automatic account recovery." });
-});
-
-app.get("/api/user/me", requireUser, async (req, res) => {
-  try {
-    const result = await query(
-      `SELECT user_id, email, display_name, balance, weekly_points, weekly_ads, total_ads, qualified, created_at FROM users WHERE user_id = $1`,
-      [req.userId]
-    );
-
-    if (!result.rows.length) {
-      return res.status(404).json({
-        success: false,
-        message: "User not found"
-      });
-    }
-
-    res.json({
-      success: true,
-      user: result.rows[0]
-    });
-  } catch (error) {
-    console.error(error);
-
-    res.status(500).json({
-      success: false,
-      message: "Failed to load user"
-    });
-  }
-});
-
-/* =========================
-   ADS
-========================= */
-
-app.post("/api/ad/start", requireUser, async (req, res) => {
-  try {
-    if (!AD_DIRECT_LINK) {
-      return res.status(500).json({
-        success: false,
-        message: "Ad direct link is not configured."
-      });
-    }
-
-    const sessionToken = createToken();
-
-    await query(`
-      INSERT INTO ad_sessions (
-        session_token,
-        user_id,
-        started_at,
-        claimed
-      )
-      VALUES ($1, $2, NOW(), false)
-    `, [
-      sessionToken,
-      req.userId
-    ]);
-
-    res.json({
-      success: true,
-      sessionToken,
-      adUrl: AD_DIRECT_LINK,
-      minimumSeconds: AD_MIN_SECONDS
-    });
-  } catch (error) {
-    console.error(error);
-
-    res.status(500).json({
-      success: false,
-      message: "Could not start advertisement"
-    });
-  }
-});
-
-app.post("/api/ad/claim", requireUser, async (req, res) => {
-  const client = await pool.connect();
-
-  try {
-    const { sessionToken } = req.body;
-
-    if (!sessionToken) {
-      return res.status(400).json({
-        success: false,
-        message: "Ad session missing"
-      });
-    }
-
-    await client.query("BEGIN");
-
-    const sessionResult = await client.query(`
-      SELECT *,
-        EXTRACT(EPOCH FROM (NOW() - started_at)) AS elapsed_seconds
-      FROM ad_sessions
-      WHERE session_token = $1
-        AND user_id = $2
-      FOR UPDATE
-    `, [
-      sessionToken,
-      req.userId
-    ]);
-
-    if (!sessionResult.rows.length) {
-      await client.query("ROLLBACK");
-
-      return res.status(400).json({
-        success: false,
-        message: "Invalid ad session"
-      });
-    }
-
-    const session = sessionResult.rows[0];
-
-    if (session.claimed) {
-      await client.query("ROLLBACK");
-
-      return res.status(400).json({
-        success: false,
-        message: "This ad has already been claimed"
-      });
-    }
-
-    const elapsedSeconds = Number(session.elapsed_seconds || 0);
-
-    if (elapsedSeconds < AD_MIN_SECONDS) {
-      await client.query("ROLLBACK");
-
-      return res.json({
-        success: true,
-        rewarded: false,
-        elapsedSeconds: Math.floor(elapsedSeconds),
-        message: "Watch ads for minimum 15 seconds."
-      });
-    }
-
-    const updated = await client.query(`
-      UPDATE users
-      SET
-        weekly_points = weekly_points + 1,
-        weekly_ads = weekly_ads + 1,
-        total_ads = total_ads + 1,
-        qualified = CASE
-          WHEN weekly_ads + 1 >= $2 THEN TRUE
-          ELSE qualified
-        END,
-        updated_at = NOW()
-      WHERE user_id = $1
-      RETURNING *
-    `, [
-      req.userId,
-      ADS_TO_QUALIFY
-    ]);
-
-    if (!updated.rows.length) {
-      await client.query("ROLLBACK");
-      return res.status(404).json({
-        success: false,
-        rewarded: false,
-        message: "User account no longer exists. No reward was added."
-      });
-    }
-
-    await client.query(`
-      UPDATE ad_sessions
-      SET claimed = true
-      WHERE session_token = $1
-    `, [sessionToken]);
-
-    await client.query("COMMIT");
-
-    res.json({
-      success: true,
-      rewarded: true,
-      reward: 1,
-      user: updated.rows[0],
-      message: "+1 point added"
-    });
-  } catch (error) {
-    await client.query("ROLLBACK");
-
-    console.error(error);
-
-    res.status(500).json({
-      success: false,
-      message: "Failed to claim ad reward"
-    });
-  } finally {
-    client.release();
-  }
-});
-
-/* =========================
-   LEADERBOARD
-========================= */
-
-app.get("/api/leaderboard", requireUser, async (req, res) => {
-  try {
-    const users = await query(`
-      SELECT
-        user_id,
-        weekly_points,
-        weekly_ads,
-        qualified
-      FROM users
-      ORDER BY weekly_points DESC, created_at ASC
-    `);
-
-    const leaderboard = users.rows.map((user, index) => {
-      const rank = index + 1;
-
-      let reward = 0;
-
-      if (rank <= 3) {
-        reward = RANK_REWARDS[rank];
-      }
-
-      return {
-        rank,
-        user_id: user.user_id,
-        weekly_points: Number(user.weekly_points),
-        weekly_ads: Number(user.weekly_ads),
-        qualified: user.qualified,
-        reward
-      };
-    });
-
-    const settings = await query(`
-      SELECT countdown_text
-      FROM app_settings
-      WHERE id = 1
-    `);
-
-    res.json({
-      success: true,
-      prizePool: WEEKLY_PRIZE_POOL,
-      countdownText:
-        settings.rows[0]?.countdown_text || "7 day left",
-      leaderboard
-    });
-  } catch (error) {
-    console.error(error);
-
-    res.status(500).json({
-      success: false,
-      message: "Failed to load leaderboard"
-    });
-  }
-});
-
-/* =========================
-   WITHDRAW
-========================= */
-
-app.post("/api/withdraw", requireUser, async (req, res) => {
-  const client = await pool.connect();
-
-  try {
-    const address = normalizeAddress(req.body.address);
-    const amount = Number(req.body.amount);
-
-    if (!isValidBep20Address(address)) {
-      return res.status(400).json({
-        success: false,
-        message: "Enter a valid BEP-20 address."
-      });
-    }
-
-    if (!Number.isSafeInteger(amount)) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid withdrawal amount."
-      });
-    }
-
-    if (amount < MIN_WITHDRAWAL) {
-      return res.status(400).json({
-        success: false,
-        message: `Minimum withdrawal is ${MIN_WITHDRAWAL.toLocaleString()} BABYDOGE.`
-      });
-    }
-
-    await client.query("BEGIN");
-
-    const userResult = await client.query(`
-      SELECT *
-      FROM users
-      WHERE user_id = $1
-      FOR UPDATE
-    `, [req.userId]);
-
-    if (!userResult.rows.length) {
-      await client.query("ROLLBACK");
-
-      return res.status(404).json({
-        success: false,
-        message: "User not found."
-      });
-    }
-
-    const user = userResult.rows[0];
-
-    if (Number(user.balance) < amount) {
-      await client.query("ROLLBACK");
-
-      return res.status(400).json({
-        success: false,
-        message: "Insufficient BABYDOGE balance."
-      });
-    }
-
-    await client.query(`
-      UPDATE users
-      SET
-        balance = balance - $1,
-        updated_at = NOW()
-      WHERE user_id = $2
-    `, [
-      amount,
-      req.userId
-    ]);
-
-    const withdrawal = await client.query(`
-      INSERT INTO withdrawals (
-        user_id,
-        address,
-        amount,
-        status
-      )
-      VALUES ($1, $2, $3, 'pending')
-      RETURNING *
-    `, [
-      req.userId,
-      address,
-      amount
-    ]);
-
-    await client.query("COMMIT");
-
-    res.json({
-      success: true,
-      withdrawal: withdrawal.rows[0]
-    });
-  } catch (error) {
-    await client.query("ROLLBACK");
-
-    console.error(error);
-
-    res.status(500).json({
-      success: false,
-      message: "Withdrawal failed."
-    });
-  } finally {
-    client.release();
-  }
-});
-
-app.get("/api/withdrawals", requireUser, async (req, res) => {
-  try {
-    const result = await query(`
-      SELECT *
-      FROM withdrawals
-      WHERE user_id = $1
-      ORDER BY created_at DESC
-    `, [req.userId]);
-
-    res.json({
-      success: true,
-      withdrawals: result.rows
-    });
-  } catch (error) {
-    console.error(error);
-
-    res.status(500).json({
-      success: false,
-      message: "Failed to load withdrawals."
-    });
-  }
-});
-
-/* =========================
-   ADMIN LOGIN
-========================= */
-
-app.post("/api/admin/login", async (req, res) => {
-  try {
-    const password = String(req.body.password || "");
-
-    if (password !== ADMIN_PASSWORD) {
-      return res.status(401).json({
-        success: false,
-        message: "Wrong password."
-      });
-    }
-
-    const token = createToken();
-
-    await query(`INSERT INTO admin_sessions (token) VALUES ($1)`, [token]);
-
-    res.json({
-      success: true,
-      token
-    });
-  } catch (error) {
-    console.error(error);
-
-    res.status(500).json({
-      success: false,
-      message: "Admin login failed."
-    });
-  }
-});
-
-/* =========================
-   ADMIN STATS
-========================= */
-
-app.get("/api/admin/stats", requireAdmin, async (req, res) => {
-  try {
-    const users = await query(`
-      SELECT
-        COUNT(*) AS total_users,
-        COALESCE(SUM(weekly_ads), 0) AS weekly_ads,
-        COALESCE(SUM(total_ads), 0) AS total_ads,
-        COALESCE(SUM(balance), 0) AS total_balance,
-        COALESCE(SUM(weekly_points), 0) AS total_points,
-        COALESCE(SUM(CASE WHEN qualified THEN 1 ELSE 0 END), 0) AS qualified_users
-      FROM users
-    `);
-
-    const withdrawals = await query(`
-      SELECT
-        COUNT(*) AS total_withdrawals,
-        COALESCE(SUM(amount), 0) AS total_withdrawal_amount
-      FROM withdrawals
-    `);
-
-    const pending = await query(`
-      SELECT COUNT(*) AS pending
-      FROM withdrawals
-      WHERE status = 'pending'
-    `);
-
-    const settings = await query(`
-      SELECT *
-      FROM app_settings
-      WHERE id = 1
-    `);
-
-    res.json({
-      success: true,
-      users: users.rows[0],
-      withdrawals: withdrawals.rows[0],
-      pendingWithdrawals: pending.rows[0].pending,
-      settings: settings.rows[0]
-    });
-  } catch (error) {
-    console.error(error);
-
-    res.status(500).json({
-      success: false,
-      message: "Failed to load admin stats."
-    });
-  }
-});
-
-/* =========================
-   ADMIN USERS
-========================= */
-
-app.get("/api/admin/users", requireAdmin, async (req, res) => {
-  try {
-    const result = await query(`
-      SELECT *
-      FROM users
-      ORDER BY weekly_points DESC, created_at ASC
-    `);
-
-    res.json({
-      success: true,
-      users: result.rows
-    });
-  } catch (error) {
-    console.error(error);
-
-    res.status(500).json({
-      success: false,
-      message: "Failed to load users."
-    });
-  }
-});
-
-/* =========================
-   ADMIN ADD BALANCE
-========================= */
-
-app.post("/api/admin/add-balance", requireAdmin, async (req, res) => {
-  try {
-    const userId = String(req.body.userId || "").trim();
-    const amount = Number(req.body.amount);
-
-    if (!userId) {
-      return res.status(400).json({
-        success: false,
-        message: "User ID required."
-      });
-    }
-
-    if (!Number.isSafeInteger(amount) || amount <= 0) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid amount."
-      });
-    }
-
-    const result = await query(`
-      UPDATE users
-      SET
-        balance = balance + $1,
-        updated_at = NOW()
-      WHERE user_id = $2
-      RETURNING *
-    `, [
-      amount,
-      userId
-    ]);
-
-    if (!result.rows.length) {
-      return res.status(404).json({
-        success: false,
-        message: "User not found."
-      });
-    }
-
-    res.json({
-      success: true,
-      user: result.rows[0]
-    });
-  } catch (error) {
-    console.error(error);
-
-    res.status(500).json({
-      success: false,
-      message: "Could not add balance."
-    });
-  }
-});
-
-/* =========================
-   ADMIN WITHDRAWALS
-========================= */
-
-app.get("/api/admin/withdrawals", requireAdmin, async (req, res) => {
-  try {
-    const result = await query(`
-      SELECT *
-      FROM withdrawals
-      ORDER BY created_at DESC
-    `);
-
-    res.json({
-      success: true,
-      withdrawals: result.rows
-    });
-  } catch (error) {
-    console.error(error);
-
-    res.status(500).json({
-      success: false,
-      message: "Failed to load withdrawal requests."
-    });
-  }
-});
-
-app.post(
-  "/api/admin/withdrawal/status",
-  requireAdmin,
-  async (req, res) => {
-    try {
-      const id = Number(req.body.id);
-      const status = String(req.body.status || "").toLowerCase();
-      const adminNote = String(req.body.adminNote || "");
-
-      const allowed = [
-        "pending",
-        "completed",
-        "rejected"
-      ];
-
-      if (!Number.isInteger(id) || !allowed.includes(status)) {
-        return res.status(400).json({
-          success: false,
-          message: "Invalid request."
-        });
-      }
-
-      const result = await query(`
-        UPDATE withdrawals
-        SET
-          status = $1,
-          admin_note = $2,
-          updated_at = NOW()
-        WHERE id = $3
-        RETURNING *
-      `, [
-        status,
-        adminNote,
-        id
-      ]);
-
-      if (!result.rows.length) {
-        return res.status(404).json({
-          success: false,
-          message: "Withdrawal not found."
-        });
-      }
-
-      res.json({
-        success: true,
-        withdrawal: result.rows[0]
-      });
-    } catch (error) {
-      console.error(error);
-
-      res.status(500).json({
-        success: false,
-        message: "Could not update withdrawal."
-      });
-    }
-  }
-);
-
-/* =========================
-   ADMIN COUNTDOWN
-========================= */
-
-app.post("/api/admin/countdown", requireAdmin, async (req, res) => {
-  try {
-    const countdownText = String(
-      req.body.countdownText || ""
-    ).trim();
-
-    if (!countdownText) {
-      return res.status(400).json({
-        success: false,
-        message: "Countdown text required."
-      });
-    }
-
-    const result = await query(`
-      UPDATE app_settings
-      SET
-        countdown_text = $1,
-        updated_at = NOW()
-      WHERE id = 1
-      RETURNING *
-    `, [
-      countdownText
-    ]);
-
-    res.json({
-      success: true,
-      settings: result.rows[0]
-    });
-  } catch (error) {
-    console.error(error);
-
-    res.status(500).json({
-      success: false,
-      message: "Could not update countdown."
-    });
-  }
-});
-
-/* =========================
-   ADMIN RESET WEEK
-========================= */
-
-app.post("/api/admin/reset-week", requireAdmin, async (req, res) => {
-  const client = await pool.connect();
-
-  try {
-    await client.query("BEGIN");
-
-    await client.query(`
-      UPDATE users
-      SET
-        weekly_points = 0,
-        weekly_ads = 0,
-        qualified = false,
-        updated_at = NOW()
-    `);
-
-    await client.query(`
-      UPDATE app_settings
-      SET
-        week_start = $1,
-        countdown_text = '7 day left',
-        updated_at = NOW()
-      WHERE id = 1
-    `, [
-      getWeekStart()
-    ]);
-
-    await client.query("COMMIT");
-
-    res.json({
-      success: true,
-      message: "Weekly contest has been reset."
-    });
-  } catch (error) {
-    await client.query("ROLLBACK");
-
-    console.error(error);
-
-    res.status(500).json({
-      success: false,
-      message: "Failed to reset weekly contest."
-    });
-  } finally {
-    client.release();
-  }
-});
-
-/* =========================
-   ADMIN DELETE USER
-========================= */
-
-app.post("/api/admin/delete-user", requireAdmin, async (req, res) => {
-  const client = await pool.connect();
-
-  try {
-    const userId = String(req.body.userId || "").trim();
-
-    if (!userId) {
-      return res.status(400).json({
-        success: false,
-        message: "User ID required."
-      });
-    }
-
-    await client.query("BEGIN");
-
-    await client.query(
-      `DELETE FROM ad_sessions WHERE user_id = $1`,
-      [userId]
-    );
-
-    await client.query(
-      `DELETE FROM withdrawals WHERE user_id = $1`,
-      [userId]
-    );
-
-    const result = await client.query(
-      `DELETE FROM users WHERE user_id = $1 RETURNING *`,
-      [userId]
-    );
-
-    if (!result.rows.length) {
-      await client.query("ROLLBACK");
-
-      return res.status(404).json({
-        success: false,
-        message: "User not found."
-      });
-    }
-
-    await client.query("COMMIT");
-
-    res.json({
-      success: true,
-      message: "User deleted successfully."
-    });
-  } catch (error) {
-    await client.query("ROLLBACK");
-
-    console.error(error);
-
-    res.status(500).json({
-      success: false,
-      message: "Failed to delete user."
-    });
-  } finally {
-    client.release();
-  }
-});
-
-/* =========================
-   START SERVER
-========================= */
-
-initializeDatabase()
-  .then(() => {
-    app.listen(PORT, () => {
-      console.log(
-        `BABYDOGE Weekly Contest Backend running on port ${PORT}`
-      );
-    });
-  })
-  .catch((error) => {
-    console.error(
-      "Server startup failed:",
-      error
-    );
-
-    process.exit(1);
-  });
+app.use((err,req,res,next)=>{console.error(err);res.status(500).json({ok:false,error:"Unexpected server error."})});
+initDb().then(()=>app.listen(PORT,()=>console.log(`BABYDOGE Rewards backend running on port ${PORT}`))).catch(e=>{console.error("Database initialization failed:",e);process.exit(1)});
