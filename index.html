@@ -144,7 +144,7 @@ label{font-size:10px;color:#bcaecc;font-weight:800}
 
 <header>
  <div class="brand">BABYDOGE <span>CONTEST</span></div>
- <button class="secondary" onclick="page('profile')">PROFILE â—‰</button>
+ <button class="secondary" onclick="page('profile')">PROFILE</button>
 </header>
 
 <!-- HOME PAGE -->
@@ -164,7 +164,7 @@ label{font-size:10px;color:#bcaecc;font-weight:800}
 
   <div class="row" style="margin-top:12px;display:flex;justify-content:space-between;align-items:center">
    <span class="small">BEP-20 REWARDS</span>
-   <button class="secondary" onclick="page('withdraw')">WITHDRAW â†—</button>
+   <button class="secondary" onclick="page('withdraw')">WITHDRAW</button>
   </div>
  </div>
 
@@ -200,9 +200,9 @@ label{font-size:10px;color:#bcaecc;font-weight:800}
   </div>
 
   <div class="notice">
-   Complete <b>400 ads before the week ends</b> to qualify. ðŸ†<br>
+   Complete <b>400 ads before the week ends</b> to qualify. Ã°Å¸Ââ€ <br>
    Maintain your position on the <b>Leaderboard</b> to stay eligible.<br>
-   ðŸŽ <b>Rewards are given only to qualified users.</b>
+   Ã°Å¸Å½Â <b>Rewards are given only to qualified users.</b>
   </div>
  </div>
 
@@ -220,21 +220,21 @@ label{font-size:10px;color:#bcaecc;font-weight:800}
  </div>
 
  <div class="hero">
-  <div class="small">WEEKLY CONTEST Â· TOTAL PRIZE POOL</div>
+  <div class="small">WEEKLY CONTEST Ã‚Â· TOTAL PRIZE POOL</div>
   <div class="pool">2,250,000,000 BABYDOGE</div>
   <div class="prize-breakdown">
    <div class="prize-item">
-    <div class="prize-place">ðŸ¥‡ 1ST PLACE</div>
+    <div class="prize-place">Ã°Å¸Â¥â€¡ 1ST PLACE</div>
     <div class="prize-value">1,000,000,000</div>
     <div class="prize-unit">BABYDOGE</div>
    </div>
    <div class="prize-item">
-    <div class="prize-place">ðŸ¥ˆ 2ND PLACE</div>
+    <div class="prize-place">Ã°Å¸Â¥Ë† 2ND PLACE</div>
     <div class="prize-value">750,000,000</div>
     <div class="prize-unit">BABYDOGE</div>
    </div>
    <div class="prize-item">
-    <div class="prize-place">ðŸ¥‰ 3RD PLACE</div>
+    <div class="prize-place">Ã°Å¸Â¥â€° 3RD PLACE</div>
     <div class="prize-value">500,000,000</div>
     <div class="prize-unit">BABYDOGE</div>
    </div>
@@ -259,7 +259,7 @@ label{font-size:10px;color:#bcaecc;font-weight:800}
      </tr>
     </thead>
     <tbody id="leaderRows">
-     <tr><td colspan="5">Loadingâ€¦</td></tr>
+     <tr><td colspan="5">Loading...</td></tr>
     </tbody>
    </table>
   </div>
@@ -300,7 +300,7 @@ label{font-size:10px;color:#bcaecc;font-weight:800}
 
  <div class="card">
   <div class="small">YOUR USER ID</div>
-  <h2 id="userId">Loadingâ€¦</h2>
+  <h2 id="userId">Loading...</h2>
  </div>
 
  <div class="card">
@@ -386,9 +386,9 @@ label{font-size:10px;color:#bcaecc;font-weight:800}
 <!-- BOTTOM NAVIGATION -->
 <nav class="nav">
  <button class="active" onclick="page('home')"><b>âŒ‚</b>HOME</button>
- <button onclick="page('leaderboard')"><b>â™›</b>RANK</button>
+ <button onclick="page('leaderboard')"><b>ðŸ†</b>RANK</button>
  <button onclick="page('withdraw')"><b>â‡§</b>WITHDRAW</button>
- <button onclick="page('profile')"><b>â—‰</b>PROFILE</button>
+ <button onclick="page('profile')"><b>â—</b>PROFILE</button>
 </nav>
 
 <!-- POPUP -->
@@ -519,7 +519,7 @@ async function watchAd(){
   window.open(d.url,"_blank");
 
   $("watch").disabled=true;
-  $("watch").textContent="AD OPENED Â· RETURN AFTER 15 SEC";
+  $("watch").textContent="AD OPENED Ã‚Â· RETURN AFTER 15 SEC";
 
   popup(
    "Watch advertisement",
@@ -690,7 +690,7 @@ async function loadUsers(){
      </button>
     </div>
     <div class="small">
-     Balance ${fmt(u.balance)} Â· Points ${fmt(u.weekly_points)} Â· Ads ${fmt(u.weekly_ads)}
+     Balance ${fmt(u.balance)} Ã‚Â· Points ${fmt(u.weekly_points)} Ã‚Â· Ads ${fmt(u.weekly_ads)}
     </div>
    </div>
   `).join("")||"No users found";
@@ -730,7 +730,7 @@ async function loadRequests(){
   $("adminRequests").innerHTML=d.withdrawals.map(w=>`
    <div class="request">
     <div style="display:flex;justify-content:space-between">
-     <b>#${w.id} Â· ${esc(w.user_code)}</b>
+     <b>#${w.id} Ã‚Â· ${esc(w.user_code)}</b>
      <span class="status ${w.status}">${esc(w.status)}</span>
     </div>
 
