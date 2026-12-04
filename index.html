@@ -6,35 +6,83 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <meta name="theme-color" content="#100b1d">
 <title>BABYDOGE Weekly Contest</title>
+
 <style>
 *{box-sizing:border-box}
-body{margin:0;background:radial-gradient(circle at top,#302044,#0b0812 65%);color:#fff;font-family:Arial,sans-serif}
+body{
+ margin:0;
+ background:radial-gradient(circle at top,#302044,#0b0812 65%);
+ color:#fff;
+ font-family:Arial,sans-serif
+}
 .app{max-width:470px;margin:auto;padding:13px 13px 85px}
 header{display:flex;justify-content:space-between;align-items:center;margin-bottom:13px}
 .brand{font-weight:900;letter-spacing:1px}
 .brand span{color:#c58aff}
 button{border:0;cursor:pointer;font-weight:800;color:#fff}
-.card{background:linear-gradient(145deg,#241735,#120d1d);border:1px solid #45305e;border-radius:17px;padding:14px;margin-bottom:10px}
+.card{
+ background:linear-gradient(145deg,#241735,#120d1d);
+ border:1px solid #45305e;
+ border-radius:17px;
+ padding:14px;
+ margin-bottom:10px
+}
 .balance{background:linear-gradient(120deg,#482467,#1b1230)}
 .small{font-size:10px;color:#bbaed0;letter-spacing:1px;font-weight:800}
-.amount{font-size:27px;font-weight:900;margin-top:9px;overflow-wrap:anywhere}
-.coin{display:inline-grid;place-items:center;width:43px;height:43px;border-radius:50%;background:linear-gradient(140deg,#ffe08a,#c68122);color:#512b00;font-size:10px;font-weight:900;border:3px solid #ffebaf;vertical-align:middle;margin-right:9px}
-.row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.amount{font-size:25px;font-weight:900;margin-top:10px;overflow-wrap:anywhere}
+.coin-logo{
+ width:55px;
+ height:55px;
+ border-radius:50%;
+ object-fit:cover;
+ vertical-align:middle;
+ margin-right:10px;
+ border:2px solid #e8b94f;
+ box-shadow:0 0 15px #e6a82c55;
+ background:#000
+}
 .stats{display:grid;grid-template-columns:1fr 1fr;gap:9px}
 .stat strong{display:block;font-size:21px;margin-top:7px}
-.primary{width:100%;padding:14px;border-radius:12px;background:linear-gradient(100deg,#9148e9,#c45bf6);font-size:13px}
+.primary{
+ width:100%;
+ padding:14px;
+ border-radius:12px;
+ background:linear-gradient(100deg,#9148e9,#c45bf6);
+ font-size:13px
+}
 .primary:disabled{opacity:.5}
-.secondary{background:#342147;border:1px solid #5b3b79;border-radius:10px;padding:9px 12px;font-size:11px}
+.secondary{
+ background:#342147;
+ border:1px solid #5b3b79;
+ border-radius:10px;
+ padding:9px 12px;
+ font-size:11px
+}
 .notice{font-size:11px;color:#c8bad8;line-height:1.6}
 .progress{height:8px;background:#08060c;border-radius:20px;overflow:hidden;margin:10px 0}
-.progress i{display:block;width:0;height:100%;background:linear-gradient(90deg,#9250ef,#e17bff)}
-.nav{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:min(470px,100%);display:grid;grid-template-columns:repeat(4,1fr);background:#100b1df5;border-top:1px solid #443052;padding:8px}
+.progress i{
+ display:block;width:0;height:100%;
+ background:linear-gradient(90deg,#9250ef,#e17bff)
+}
+.nav{
+ position:fixed;bottom:0;left:50%;transform:translateX(-50%);
+ width:min(470px,100%);
+ display:grid;grid-template-columns:repeat(4,1fr);
+ background:#100b1df5;border-top:1px solid #443052;padding:8px
+}
 .nav button{background:none;color:#b6a5c9;font-size:10px;padding:7px}
 .nav button.active{color:#e1b4ff}
 .nav b{display:block;font-size:19px}
 .page{display:none}
 .page.active{display:block}
-.hero{text-align:center;background:linear-gradient(120deg,#492568,#21142e);border:1px solid #66468a;border-radius:17px;padding:15px;margin-bottom:10px}
+.hero{
+ text-align:center;
+ background:linear-gradient(120deg,#492568,#21142e);
+ border:1px solid #66468a;
+ border-radius:17px;
+ padding:15px;
+ margin-bottom:10px
+}
 .days{font-size:25px;font-weight:900;color:#e3b9ff}
 .pool{font-size:19px;font-weight:900;margin-top:8px}
 .tablewrap{overflow:auto}
@@ -43,201 +91,331 @@ th,td{text-align:left;padding:10px 5px;border-bottom:1px solid #392849}
 th{color:#b6a5c9;font-size:9px}
 .reward{font-weight:900;color:#e7c4ff}
 .green{color:#53e5a0}
-input{width:100%;padding:12px;background:#0d0915;border:1px solid #50396a;border-radius:10px;color:white;margin:7px 0 12px;outline:none}
+input{
+ width:100%;padding:12px;background:#0d0915;
+ border:1px solid #50396a;border-radius:10px;
+ color:white;margin:7px 0 12px;outline:none
+}
 label{font-size:10px;color:#bcaecc;font-weight:800}
-.request{background:#100b19;padding:11px;border:1px solid #3b294f;border-radius:11px;margin-top:8px;font-size:11px}
+.request{
+ background:#100b19;padding:11px;border:1px solid #3b294f;
+ border-radius:11px;margin-top:8px;font-size:11px
+}
 .status{font-weight:900;text-transform:uppercase;color:#f3c778}
 .status.completed{color:#54e5a0}
 .status.rejected{color:#ff7777}
-.modal{display:none;position:fixed;inset:0;background:#000c;z-index:10;align-items:center;justify-content:center;padding:20px}
+.modal{
+ display:none;position:fixed;inset:0;background:#000c;
+ z-index:10;align-items:center;justify-content:center;padding:20px
+}
 .modal.show{display:flex}
-.modalbox{background:#211531;border:1px solid #76509a;border-radius:17px;padding:20px;width:100%;max-width:360px;text-align:center}
+.modalbox{
+ background:#211531;border:1px solid #76509a;
+ border-radius:17px;padding:20px;width:100%;
+ max-width:360px;text-align:center
+}
 .modalbox p{color:#c8bad8;font-size:13px;line-height:1.5}
 .adminnav{display:flex;gap:5px;overflow:auto;margin-bottom:10px}
-.adminnav button{white-space:nowrap;background:#332144;padding:9px;border-radius:9px;font-size:10px}
+.adminnav button{
+ white-space:nowrap;background:#332144;
+ padding:9px;border-radius:9px;font-size:10px
+}
 .adminsection{display:none}
 .adminsection.active{display:block}
 .hidden{display:none}
 </style>
 </head>
+
 <body>
 <main class="app">
+
 <header>
-<div class="brand">BABYDOGE <span>CONTEST</span></div>
-<button class="secondary" onclick="page('profile')">PROFILE ◉</button>
+ <div class="brand">BABYDOGE <span>CONTEST</span></div>
+ <button class="secondary" onclick="page('profile')">PROFILE ◉</button>
 </header>
 
+<!-- HOME PAGE -->
 <section id="home" class="page active">
-<div class="card balance">
-<div class="small">TOTAL BABYDOGE BALANCE</div>
-<div class="amount"><span class="coin">BABY<br>DOGE</span><span id="balance">0</span></div>
-<div class="row" style="margin-top:12px">
-<span class="small">BEP-20 REWARDS</span>
-<button class="secondary" onclick="page('withdraw')">WITHDRAW ↗</button>
-</div>
-</div>
 
-<div class="stats">
-<div class="card stat">
-<div class="small">TOTAL WEEKLY POINTS</div>
-<strong id="points">0</strong>
-</div>
-<div class="card stat">
-<div class="small">ADS COMPLETED</div>
-<strong id="ads">0 / 400</strong>
-</div>
-</div>
+ <div class="card balance">
+  <div class="small">TOTAL BABYDOGE BALANCE</div>
 
-<div class="card">
-<button class="primary" id="watch" onclick="watchAd()">▶ WATCH ADS · +1 POINT</button>
-<div class="small" style="text-align:center;margin-top:8px">MINIMUM WATCH TIME: 15 SECONDS</div>
-</div>
+  <div class="amount">
+   <img
+    src="babydoge-logo.webp"
+    class="coin-logo"
+    alt="BABYDOGE Coin Logo"
+   >
+   <span id="balance">0</span>
+  </div>
 
-<div class="card">
-<div class="row">
-<b style="font-size:13px">CONTEST QUALIFICATION</b>
-<span class="small" id="progressText">0 / 400 ADS</span>
-</div>
-<div class="progress"><i id="progressBar"></i></div>
-<div class="notice">
-Complete <b>400 ads before the week ends</b> to qualify. 🏆<br>
-Maintain your position on the <b>Leaderboard</b> to stay eligible.<br>
-🎁 <b>Rewards are given only to qualified users.</b>
-</div>
-</div>
+  <div class="row" style="margin-top:12px;display:flex;justify-content:space-between;align-items:center">
+   <span class="small">BEP-20 REWARDS</span>
+   <button class="secondary" onclick="page('withdraw')">WITHDRAW ↗</button>
+  </div>
+ </div>
 
-<button class="primary" onclick="page('leaderboard')">VIEW LEADERBOARD →</button>
+ <div class="stats">
+  <div class="card stat">
+   <div class="small">TOTAL WEEKLY POINTS</div>
+   <strong id="points">0</strong>
+  </div>
+
+  <div class="card stat">
+   <div class="small">ADS COMPLETED</div>
+   <strong id="ads">0 / 400</strong>
+  </div>
+ </div>
+
+ <div class="card">
+  <button class="primary" id="watch" onclick="watchAd()">
+   ▶ WATCH ADS · +1 POINT
+  </button>
+  <div class="small" style="text-align:center;margin-top:8px">
+   MINIMUM WATCH TIME: 15 SECONDS
+  </div>
+ </div>
+
+ <div class="card">
+  <div style="display:flex;justify-content:space-between;align-items:center">
+   <b style="font-size:13px">CONTEST QUALIFICATION</b>
+   <span class="small" id="progressText">0 / 400 ADS</span>
+  </div>
+
+  <div class="progress">
+   <i id="progressBar"></i>
+  </div>
+
+  <div class="notice">
+   Complete <b>400 ads before the week ends</b> to qualify. 🏆<br>
+   Maintain your position on the <b>Leaderboard</b> to stay eligible.<br>
+   🎁 <b>Rewards are given only to qualified users.</b>
+  </div>
+ </div>
+
+ <button class="primary" onclick="page('leaderboard')">
+  VIEW LEADERBOARD →
+ </button>
 </section>
 
+<!-- LEADERBOARD PAGE -->
 <section id="leaderboard" class="page">
-<div class="hero">
-<div class="days" id="days">7 DAY LEFT</div>
-<div class="small">TIME REMAINING</div>
-</div>
-<div class="hero">
-<div class="small">WEEKLY CONTEST · PRIZE POOL</div>
-<div class="pool">2,250,000,000 BABYDOGE</div>
-</div>
-<div class="card">
-<div class="row"><b>LIVE LEADERBOARD</b><span class="green">● LIVE</span></div>
-<div class="tablewrap">
-<table>
-<thead><tr><th>NO.</th><th>USER ID</th><th>POINTS</th><th>REWARD</th><th>QUALIFIED</th></tr></thead>
-<tbody id="leaderRows"><tr><td colspan="5">Loading…</td></tr></tbody>
-</table>
-</div>
-<div class="small" style="margin-top:8px">LIVE UPDATE EVERY 10 SECONDS</div>
-</div>
+
+ <div class="hero">
+  <div class="days" id="days">7 DAY LEFT</div>
+  <div class="small">TIME REMAINING</div>
+ </div>
+
+ <div class="hero">
+  <div class="small">WEEKLY CONTEST · PRIZE POOL</div>
+  <div class="pool">2,250,000,000 BABYDOGE</div>
+ </div>
+
+ <div class="card">
+  <div style="display:flex;justify-content:space-between;align-items:center">
+   <b>LIVE LEADERBOARD</b>
+   <span class="green">● LIVE</span>
+  </div>
+
+  <div class="tablewrap">
+   <table>
+    <thead>
+     <tr>
+      <th>NO.</th>
+      <th>USER ID</th>
+      <th>POINTS</th>
+      <th>REWARD</th>
+      <th>QUALIFIED</th>
+     </tr>
+    </thead>
+    <tbody id="leaderRows">
+     <tr><td colspan="5">Loading…</td></tr>
+    </tbody>
+   </table>
+  </div>
+
+  <div class="small" style="margin-top:8px">
+   LIVE UPDATE EVERY 10 SECONDS
+  </div>
+ </div>
 </section>
 
+<!-- WITHDRAW PAGE -->
 <section id="withdraw" class="page">
-<div class="card">
-<b>BABYDOGE WITHDRAWAL</b>
-<div class="small" style="margin-top:6px">MINIMUM: 75,000,000 BABYDOGE</div>
-<label>AMOUNT</label>
-<input id="amount" type="number" placeholder="75000000">
-<label>BEP-20 WALLET ADDRESS</label>
-<input id="wallet" placeholder="0x...">
-<button class="primary" onclick="withdraw()">SUBMIT WITHDRAWAL</button>
-</div>
-<div class="card"><b>YOUR REQUESTS</b><div id="myRequests"></div></div>
+ <div class="card">
+  <b>BABYDOGE WITHDRAWAL</b>
+  <div class="small" style="margin-top:6px">
+   MINIMUM: 75,000,000 BABYDOGE
+  </div>
+
+  <label>AMOUNT</label>
+  <input id="amount" type="number" placeholder="75000000">
+
+  <label>BEP-20 WALLET ADDRESS</label>
+  <input id="wallet" placeholder="0x...">
+
+  <button class="primary" onclick="withdraw()">
+   SUBMIT WITHDRAWAL
+  </button>
+ </div>
+
+ <div class="card">
+  <b>YOUR REQUESTS</b>
+  <div id="myRequests"></div>
+ </div>
 </section>
 
+<!-- PROFILE AND ADMIN PAGE -->
 <section id="profile" class="page">
-<div class="card">
-<div class="small">YOUR USER ID</div>
-<h2 id="userId">Loading…</h2>
-</div>
-<div class="card">
-<b>ADMIN PANEL LOGIN</b>
-<input id="adminPassword" type="password" placeholder="Admin password">
-<button class="primary" onclick="adminLogin()">OPEN ADMIN PANEL</button>
-</div>
 
-<div id="adminPanel" class="hidden">
-<div class="card">
-<b>ADMIN DASHBOARD</b>
-<div class="stats" style="margin-top:12px">
-<div><div class="small">USERS</div><b id="totalUsers">0</b></div>
-<div><div class="small">ADS WATCHED</div><b id="totalAds">0</b></div>
-<div><div class="small">TOTAL BALANCES</div><b id="totalBalances">0</b></div>
-<div><div class="small">PENDING REQUESTS</div><b id="pending">0</b></div>
-</div>
-</div>
+ <div class="card">
+  <div class="small">YOUR USER ID</div>
+  <h2 id="userId">Loading…</h2>
+ </div>
 
-<div class="adminnav">
-<button onclick="adminTab('users')">USERS</button>
-<button onclick="adminTab('withdrawals')">WITHDRAWALS</button>
-<button onclick="adminTab('settings')">SETTINGS</button>
-</div>
+ <div class="card">
+  <b>ADMIN PANEL LOGIN</b>
+  <input id="adminPassword" type="password" placeholder="Admin password">
+  <button class="primary" onclick="adminLogin()">OPEN ADMIN PANEL</button>
+ </div>
 
-<div id="admin-users" class="adminsection active card">
-<b>ADD USER BALANCE</b>
-<input id="searchUser" placeholder="Search user ID">
-<button class="secondary" onclick="loadUsers()">SEARCH</button>
-<div id="userList"></div>
-<label>USER ID</label>
-<input id="creditId" placeholder="BDXXXXXXXX">
-<label>AMOUNT</label>
-<input id="creditAmount" type="number" placeholder="BABYDOGE amount">
-<button class="primary" onclick="addBalance()">ADD BALANCE</button>
-</div>
+ <div id="adminPanel" class="hidden">
 
-<div id="admin-withdrawals" class="adminsection card">
-<b>ALL WITHDRAWAL REQUESTS</b>
-<div id="adminRequests"></div>
-</div>
+  <div class="card">
+   <b>ADMIN DASHBOARD</b>
 
-<div id="admin-settings" class="adminsection card">
-<b>UPDATE DAYS LEFT</b>
-<input id="daysInput" type="number" min="0" max="7" value="7">
-<button class="primary" onclick="saveDays()">UPDATE</button>
-<hr style="border-color:#443052;margin:15px 0">
-<b>RESET WEEKLY LEADERBOARD</b>
-<p class="notice">This resets weekly points and ad progress. It does not delete users or balances.</p>
-<button class="primary" style="background:#8a2947" onclick="resetBoard()">RESET LEADERBOARD</button>
-</div>
-</div>
+   <div class="stats" style="margin-top:12px">
+    <div>
+     <div class="small">USERS</div>
+     <b id="totalUsers">0</b>
+    </div>
+    <div>
+     <div class="small">ADS WATCHED</div>
+     <b id="totalAds">0</b>
+    </div>
+    <div>
+     <div class="small">TOTAL BALANCES</div>
+     <b id="totalBalances">0</b>
+    </div>
+    <div>
+     <div class="small">PENDING REQUESTS</div>
+     <b id="pending">0</b>
+    </div>
+   </div>
+  </div>
+
+  <div class="adminnav">
+   <button onclick="adminTab('users')">USERS</button>
+   <button onclick="adminTab('withdrawals')">WITHDRAWALS</button>
+   <button onclick="adminTab('settings')">SETTINGS</button>
+  </div>
+
+  <div id="admin-users" class="adminsection active card">
+   <b>ADD USER BALANCE</b>
+   <input id="searchUser" placeholder="Search user ID">
+   <button class="secondary" onclick="loadUsers()">SEARCH</button>
+   <div id="userList"></div>
+
+   <label>USER ID</label>
+   <input id="creditId" placeholder="BDXXXXXXXX">
+
+   <label>AMOUNT</label>
+   <input id="creditAmount" type="number" placeholder="BABYDOGE amount">
+
+   <button class="primary" onclick="addBalance()">ADD BALANCE</button>
+  </div>
+
+  <div id="admin-withdrawals" class="adminsection card">
+   <b>ALL WITHDRAWAL REQUESTS</b>
+   <div id="adminRequests"></div>
+  </div>
+
+  <div id="admin-settings" class="adminsection card">
+   <b>UPDATE DAYS LEFT</b>
+   <input id="daysInput" type="number" min="0" max="7" value="7">
+   <button class="primary" onclick="saveDays()">UPDATE</button>
+
+   <hr style="border-color:#443052;margin:15px 0">
+
+   <b>RESET WEEKLY LEADERBOARD</b>
+   <p class="notice">
+    This resets weekly points and ad progress.
+    It does not delete users or balances.
+   </p>
+
+   <button class="primary" style="background:#8a2947" onclick="resetBoard()">
+    RESET LEADERBOARD
+   </button>
+  </div>
+
+ </div>
 </section>
+
 </main>
 
+<!-- BOTTOM NAVIGATION -->
 <nav class="nav">
-<button class="active" onclick="page('home')"><b>⌂</b>HOME</button>
-<button onclick="page('leaderboard')"><b>♛</b>RANK</button>
-<button onclick="page('withdraw')"><b>⇧</b>WITHDRAW</button>
-<button onclick="page('profile')"><b>◉</b>PROFILE</button>
+ <button class="active" onclick="page('home')"><b>⌂</b>HOME</button>
+ <button onclick="page('leaderboard')"><b>♛</b>RANK</button>
+ <button onclick="page('withdraw')"><b>⇧</b>WITHDRAW</button>
+ <button onclick="page('profile')"><b>◉</b>PROFILE</button>
 </nav>
 
+<!-- POPUP -->
 <div class="modal" id="modal">
-<div class="modalbox">
-<h3 id="modalTitle">Notice</h3>
-<p id="modalText"></p>
-<button class="primary" onclick="closeModal()">OK</button>
-</div>
+ <div class="modalbox">
+  <h3 id="modalTitle">Notice</h3>
+  <p id="modalText"></p>
+  <button class="primary" onclick="closeModal()">OK</button>
+ </div>
 </div>
 
 <script>
 const API="https://zon-of-insta-1.onrender.com";
 const $=id=>document.getElementById(id);
-let token=localStorage.getItem("bd_token")||"";
-let me=null,adminToken="",adSession=null,adStart=0,adBusy=false;
 
-function fmt(n){return Number(n||0).toLocaleString("en-US")}
+let token=localStorage.getItem("bd_token")||"";
+let me=null;
+let adminToken="";
+let adSession=null;
+let adStart=0;
+let adBusy=false;
+
+function fmt(n){
+ return Number(n||0).toLocaleString("en-US");
+}
+
 function popup(title,text){
  $("modalTitle").textContent=title;
  $("modalText").textContent=text;
  $("modal").classList.add("show");
 }
-function closeModal(){$("modal").classList.remove("show")}
+
+function closeModal(){
+ $("modal").classList.remove("show");
+}
+
 function esc(s){
- return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+ return String(s).replace(/[&<>"']/g,c=>({
+  "&":"&amp;",
+  "<":"&lt;",
+  ">":"&gt;",
+  '"':"&quot;",
+  "'":"&#39;"
+ }[c]));
 }
 
 async function api(path,options={}){
- const headers={"Content-Type":"application/json",...(options.headers||{})};
+ const headers={
+  "Content-Type":"application/json",
+  ...(options.headers||{})
+ };
+
  if(token)headers.Authorization="Bearer "+token;
+
  const r=await fetch(API+path,{...options,headers});
  const d=await r.json().catch(()=>({error:"Invalid server response"}));
+
  if(!r.ok)throw new Error(d.error||"Request failed");
  return d;
 }
@@ -246,25 +424,33 @@ async function startApp(){
  try{
   if(!token){
    let device=localStorage.getItem("bd_device");
+
    if(!device){
     device="device_"+crypto.randomUUID().replaceAll("-","");
     localStorage.setItem("bd_device",device);
    }
+
    const d=await api("/api/register",{
     method:"POST",
     body:JSON.stringify({deviceId:device})
    });
+
    token=d.token;
    localStorage.setItem("bd_token",token);
   }
+
   await refresh();
   await leaderboard();
- }catch(e){popup("Connection error",e.message)}
+
+ }catch(e){
+  popup("Connection error",e.message);
+ }
 }
 
 async function refresh(){
  const d=await api("/api/me");
  me=d.user;
+
  $("balance").textContent=fmt(me.balance);
  $("points").textContent=fmt(me.weeklyPoints);
  $("ads").textContent=fmt(me.weeklyAds)+" / 400";
@@ -275,45 +461,66 @@ async function refresh(){
 
  $("myRequests").innerHTML=d.withdrawals.length
  ?d.withdrawals.map(w=>`
- <div class="request">
- <div class="row"><b>${fmt(w.amount)} BABYDOGE</b>
- <span class="status ${w.status}">${esc(w.status)}</span></div>
- <div class="small">${esc(w.wallet_address)}</div>
- <div class="small">${new Date(w.created_at).toLocaleString()}</div>
- ${w.admin_note?`<div>${esc(w.admin_note)}</div>`:""}
- </div>`).join("")
+  <div class="request">
+   <div style="display:flex;justify-content:space-between">
+    <b>${fmt(w.amount)} BABYDOGE</b>
+    <span class="status ${w.status}">${esc(w.status)}</span>
+   </div>
+   <div class="small">${esc(w.wallet_address)}</div>
+   <div class="small">${new Date(w.created_at).toLocaleString()}</div>
+   ${w.admin_note?`<div>${esc(w.admin_note)}</div>`:""}
+  </div>
+ `).join("")
  :'<div class="small">No requests yet.</div>';
 }
 
 async function watchAd(){
  if(adSession)return;
+
  try{
   const d=await api("/api/ad/start",{
-   method:"POST",body:"{}"
+   method:"POST",
+   body:"{}"
   });
+
   adSession=d.sessionId;
   adStart=Date.now();
+
   window.open(d.url,"_blank");
+
   $("watch").disabled=true;
   $("watch").textContent="AD OPENED · RETURN AFTER 15 SEC";
-  popup("Watch advertisement","Keep the ad open for at least 15 seconds. Returning early means no point.");
- }catch(e){popup("Ad error",e.message)}
+
+  popup(
+   "Watch advertisement",
+   "Keep the ad open for at least 15 seconds. Returning early means no point."
+  );
+
+ }catch(e){
+  popup("Ad error",e.message);
+ }
 }
 
 async function completeAd(){
  if(!adSession||adBusy)return;
+
  adBusy=true;
+
  try{
   const d=await api("/api/ad/complete",{
    method:"POST",
    body:JSON.stringify({sessionId:adSession})
   });
+
   adSession=null;
   await refresh();
+
   popup("Point added!","+1 point added to your weekly score.");
+
  }catch(e){
   adSession=null;
   popup("No point added",e.message);
+
  }finally{
   adBusy=false;
   $("watch").disabled=false;
@@ -322,34 +529,49 @@ async function completeAd(){
 }
 
 function checkAdReturn(){
- if(adSession&&!adBusy&&Date.now()-adStart>=15000)completeAd();
+ if(adSession&&!adBusy&&Date.now()-adStart>=15000){
+  completeAd();
+ }
 }
+
 document.addEventListener("visibilitychange",()=>{
  if(document.visibilityState==="visible")checkAdReturn();
 });
+
 window.addEventListener("focus",checkAdReturn);
 
 async function leaderboard(){
  try{
   const d=await api("/api/leaderboard");
+
   $("leaderRows").innerHTML=d.leaderboard.length
   ?d.leaderboard.map(u=>`
    <tr style="${u.user_id===me?.userId?'background:#392253':''}">
-   <td>${u.rank}</td>
-   <td>${esc(u.user_id)} ${u.qualified?'<b class="green">✓</b>':''}</td>
-   <td>${fmt(u.points)}</td>
-   <td class="reward">${u.reward?fmt(u.reward):"—"}</td>
-   <td>${u.qualified?'<span class="green">YES</span>':'NO'}</td>
-   </tr>`).join("")
+    <td>${u.rank}</td>
+    <td>${esc(u.user_id)} ${u.qualified?'<b class="green">✓</b>':''}</td>
+    <td>${fmt(u.points)}</td>
+    <td class="reward">${u.reward?fmt(u.reward):"—"}</td>
+    <td>${u.qualified?'<span class="green">YES</span>':'NO'}</td>
+   </tr>
+  `).join("")
   :'<tr><td colspan="5">No users yet</td></tr>';
+
  }catch(e){
   $("leaderRows").innerHTML='<tr><td colspan="5">Could not load leaderboard</td></tr>';
  }
 }
 
 function page(id){
- document.querySelectorAll(".page").forEach(p=>p.classList.toggle("active",p.id===id));
- document.querySelectorAll(".nav button").forEach((b,i)=>b.classList.toggle("active",["home","leaderboard","withdraw","profile"][i]===id));
+ document.querySelectorAll(".page").forEach(p=>{
+  p.classList.toggle("active",p.id===id);
+ });
+
+ document.querySelectorAll(".nav button").forEach((b,i)=>{
+  b.classList.toggle("active",
+   ["home","leaderboard","withdraw","profile"][i]===id
+  );
+ });
+
  if(id==="leaderboard")leaderboard();
  if(id==="withdraw")refresh().catch(()=>{});
 }
@@ -363,11 +585,20 @@ async function withdraw(){
     walletAddress:$("wallet").value.trim()
    })
   });
+
   $("amount").value="";
   $("wallet").value="";
+
   await refresh();
-  popup("Request submitted","Your withdrawal request is pending admin review.");
- }catch(e){popup("Withdrawal failed",e.message)}
+
+  popup(
+   "Request submitted",
+   "Your withdrawal request is pending admin review."
+  );
+
+ }catch(e){
+  popup("Withdrawal failed",e.message);
+ }
 }
 
 async function adminLogin(){
@@ -376,24 +607,34 @@ async function adminLogin(){
    method:"POST",
    body:JSON.stringify({password:$("adminPassword").value})
   });
+
   adminToken=d.adminToken;
   $("adminPanel").classList.remove("hidden");
+
   await adminStats();
   await loadUsers();
   await loadRequests();
+
   popup("Admin access granted","Welcome to the admin panel.");
- }catch(e){popup("Admin login failed",e.message)}
+
+ }catch(e){
+  popup("Admin login failed",e.message);
+ }
 }
 
 function adminApi(path,options={}){
  return api(path,{
   ...options,
-  headers:{"x-admin-token":adminToken,...(options.headers||{})}
+  headers:{
+   "x-admin-token":adminToken,
+   ...(options.headers||{})
+  }
  });
 }
 
 async function adminStats(){
  const d=await adminApi("/api/admin/stats");
+
  $("totalUsers").textContent=fmt(d.users);
  $("totalAds").textContent=fmt(d.ads);
  $("totalBalances").textContent=fmt(d.balances);
@@ -402,14 +643,27 @@ async function adminStats(){
 
 async function loadUsers(){
  try{
-  const d=await adminApi("/api/admin/users?q="+encodeURIComponent($("searchUser").value));
+  const d=await adminApi(
+   "/api/admin/users?q="+encodeURIComponent($("searchUser").value)
+  );
+
   $("userList").innerHTML=d.users.map(u=>`
    <div class="request">
-   <div class="row"><b>${esc(u.user_code)}</b>
-   <button class="secondary" onclick="$('creditId').value='${esc(u.user_code)}'">SELECT</button></div>
-   <div class="small">Balance ${fmt(u.balance)} · Points ${fmt(u.weekly_points)} · Ads ${fmt(u.weekly_ads)}</div>
-   </div>`).join("")||"No users found";
- }catch(e){popup("Admin error",e.message)}
+    <div style="display:flex;justify-content:space-between">
+     <b>${esc(u.user_code)}</b>
+     <button class="secondary" onclick="$('creditId').value='${esc(u.user_code)}'">
+      SELECT
+     </button>
+    </div>
+    <div class="small">
+     Balance ${fmt(u.balance)} · Points ${fmt(u.weekly_points)} · Ads ${fmt(u.weekly_ads)}
+    </div>
+   </div>
+  `).join("")||"No users found";
+
+ }catch(e){
+  popup("Admin error",e.message);
+ }
 }
 
 async function addBalance(){
@@ -421,45 +675,70 @@ async function addBalance(){
     amount:Number($("creditAmount").value)
    })
   });
-  popup("Balance updated",d.user.user_code+" new balance: "+fmt(d.user.balance));
+
+  popup(
+   "Balance updated",
+   d.user.user_code+" new balance: "+fmt(d.user.balance)
+  );
+
   $("creditAmount").value="";
   await adminStats();
- }catch(e){popup("Balance update failed",e.message)}
+
+ }catch(e){
+  popup("Balance update failed",e.message);
+ }
 }
 
 async function loadRequests(){
  try{
   const d=await adminApi("/api/admin/withdrawals");
+
   $("adminRequests").innerHTML=d.withdrawals.map(w=>`
    <div class="request">
-   <div class="row"><b>#${w.id} · ${esc(w.user_code)}</b>
-   <span class="status ${w.status}">${esc(w.status)}</span></div>
-   <div>${fmt(w.amount)} BABYDOGE</div>
-   <div class="small">${esc(w.wallet_address)}</div>
-   <div class="row" style="margin-top:9px">
-   <button class="secondary" onclick="setStatus(${w.id},'pending')">PENDING</button>
-   <button class="secondary" onclick="setStatus(${w.id},'completed')">COMPLETE</button>
-   <button class="secondary" onclick="setStatus(${w.id},'rejected')">REJECT</button>
+    <div style="display:flex;justify-content:space-between">
+     <b>#${w.id} · ${esc(w.user_code)}</b>
+     <span class="status ${w.status}">${esc(w.status)}</span>
+    </div>
+
+    <div>${fmt(w.amount)} BABYDOGE</div>
+    <div class="small">${esc(w.wallet_address)}</div>
+
+    <div style="display:flex;gap:5px;margin-top:9px">
+     <button class="secondary" onclick="setStatus(${w.id},'pending')">PENDING</button>
+     <button class="secondary" onclick="setStatus(${w.id},'completed')">COMPLETE</button>
+     <button class="secondary" onclick="setStatus(${w.id},'rejected')">REJECT</button>
+    </div>
    </div>
-   </div>`).join("")||"No withdrawal requests";
- }catch(e){popup("Admin error",e.message)}
+  `).join("")||"No withdrawal requests";
+
+ }catch(e){
+  popup("Admin error",e.message);
+ }
 }
 
 async function setStatus(id,status){
  const note=prompt("Admin note (optional)")||"";
+
  try{
   await adminApi("/api/admin/withdrawals/"+id+"/status",{
    method:"POST",
    body:JSON.stringify({status,note})
   });
+
   await loadRequests();
   await adminStats();
+
   popup("Status updated","Withdrawal #"+id+" is now "+status);
- }catch(e){popup("Update failed",e.message)}
+
+ }catch(e){
+  popup("Update failed",e.message);
+ }
 }
 
 function adminTab(name){
- document.querySelectorAll(".adminsection").forEach(s=>s.classList.toggle("active",s.id==="admin-"+name));
+ document.querySelectorAll(".adminsection").forEach(s=>{
+  s.classList.toggle("active",s.id==="admin-"+name);
+ });
 }
 
 async function saveDays(){
@@ -468,31 +747,52 @@ async function saveDays(){
    method:"POST",
    body:JSON.stringify({days:Number($("daysInput").value)})
   });
+
   await refresh();
   popup("Updated","Days left updated successfully.");
- }catch(e){popup("Update failed",e.message)}
+
+ }catch(e){
+  popup("Update failed",e.message);
+ }
 }
 
 async function resetBoard(){
- if(!confirm("Reset weekly points and ads for every user? Balances and accounts will remain."))return;
+ if(!confirm(
+  "Reset weekly points and ads for every user? Balances and accounts will remain."
+ ))return;
+
  try{
   await adminApi("/api/admin/leaderboard/reset",{
-   method:"POST",body:"{}"
+   method:"POST",
+   body:"{}"
   });
+
   await refresh();
   await leaderboard();
   await adminStats();
-  popup("Leaderboard reset","Weekly points and qualification progress are now zero.");
- }catch(e){popup("Reset failed",e.message)}
+
+  popup(
+   "Leaderboard reset",
+   "Weekly points and qualification progress are now zero."
+  );
+
+ }catch(e){
+  popup("Reset failed",e.message);
+ }
 }
 
 startApp();
+
 setInterval(()=>{
  if(token){
   refresh().catch(()=>{});
-  if($("leaderboard").classList.contains("active"))leaderboard();
+
+  if($("leaderboard").classList.contains("active")){
+   leaderboard();
+  }
  }
 },10000);
 </script>
+
 </body>
 </html>
