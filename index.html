@@ -343,14 +343,16 @@ async function watchAd(){
   if(!d.sessionId)throw new Error("Ad session could not be created.");
   adSession=d.sessionId;
   adBusy=false;
-  if(adLeftPage)checkAdReturn();
+  if(adLeftPage || document.visibilityState === "visible" && adReturnAt){
+   checkAdReturn();
+  }
  }catch(e){
   adSession=null;
   adBusy=false;
   adLeftPage=false;
   adReturnAt=0;
   resetWatchButton();
-  popup("Ad verification error",e.message);
+  popup("Ad verification error",e.message || "Could not create an ad verification session. Please try again.");
  }
 }
 
@@ -390,15 +392,17 @@ function checkAdReturn(){
  if(!adSession||adBusy)return;
 
  const watchedMs=adReturnAt-adStart;
- adSession=null;
  adLeftPage=false;
 
  if(watchedMs<15000){
+  adSession=null;
   adReturnAt=0;
   resetWatchButton();
   popup("NOT COUNTED","Watch ads minimum 15 seconds. You returned before 15 seconds. No point has been added.");
   return;
  }
+
+ // Keep the session ID until /api/ad/complete succeeds.
  adReturnAt=0;
  completeAd();
 }
@@ -406,8 +410,9 @@ function checkAdReturn(){
 document.addEventListener("visibilitychange",()=>{
  if(document.visibilityState==="hidden"){
   if(adBusy||adSession)adLeftPage=true;
- }else{
-  if(adBusy||adSession||adLeftPage)checkAdReturn();
+ }else if(adBusy||adSession||adLeftPage){
+  if(!adReturnAt)adReturnAt=Date.now();
+  checkAdReturn();
  }
 });
 
