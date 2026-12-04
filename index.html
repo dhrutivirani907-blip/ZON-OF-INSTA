@@ -505,11 +505,17 @@ async function refresh(){
 }
 
 async function watchAd(){
- if(adSession)return;
+ if(adSession||adBusy)return;
 
- // Open the direct advertising link immediately from the button click.
- // This avoids most browser popup blockers caused by opening after an API wait.
+ const startedAt=Date.now();
+
+ // Open the fixed ad link directly from the user's click.
+ // The backend is still used only to create/validate the reward session.
  const adWindow=window.open("https://uplcm.com/4/12411673","_blank");
+
+ adBusy=true;
+ $("watch").disabled=true;
+ $("watch").textContent="AD OPENED - RETURN AFTER 15 SECONDS";
 
  try{
   const d=await api("/api/ad/start",{
@@ -517,21 +523,38 @@ async function watchAd(){
    body:"{}"
   });
 
+  if(!d.sessionId)throw new Error("Could not start the ad reward session.");
+
   adSession=d.sessionId;
-  adStart=Date.now();
+  adStart=startedAt;
 
-  $("watch").disabled=true;
-  $("watch").textContent="AD OPENED - RETURN AFTER 15 SECONDS";
+  if(!adWindow){
+   popup(
+    "Allow pop-ups",
+    "Your browser blocked the advertisement. Please allow pop-ups and try again."
+   );
+   adSession=null;
+   resetWatchButton();
+   return;
+  }
 
-  popup(
-   "Watch advertisement",
-   "Keep the advertisement open for at least 15 seconds, then return to the app. Your point will be added after the server confirms the ad session."
-  );
+  // If the user already returned while the server request was running,
+  // process the return immediately.
+  if(document.visibilityState==="visible")checkAdReturn();
 
  }catch(e){
-  if(adWindow && !adWindow.closed) adWindow.close();
+  adSession=null;
+  resetWatchButton();
   popup("Ad error",e.message);
+ }finally{
+  adBusy=false;
+  if(adSession&&document.visibilityState==="visible")checkAdReturn();
  }
+}
+
+function resetWatchButton(){
+ $("watch").disabled=false;
+ $("watch").textContent="WATCH AD - EARN 1 POINT";
 }
 
 async function completeAd(){
@@ -556,15 +579,26 @@ async function completeAd(){
 
  }finally{
   adBusy=false;
-  $("watch").disabled=false;
-  $("watch").textContent="WATCH AD - EARN 1 POINT";
+  resetWatchButton();
  }
 }
 
 function checkAdReturn(){
- if(adSession&&!adBusy&&Date.now()-adStart>=15000){
-  completeAd();
+ if(!adSession||adBusy||document.visibilityState!=="visible")return;
+
+ const elapsed=Date.now()-adStart;
+
+ if(elapsed<15000){
+  adSession=null;
+  resetWatchButton();
+  popup(
+   "Minimum watch time not completed",
+   "Please watch the advertisement for at least 15 seconds. No point has been added."
+  );
+  return;
  }
+
+ completeAd();
 }
 
 document.addEventListener("visibilitychange",()=>{
