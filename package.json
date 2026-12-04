@@ -1,8 +1,8 @@
 
 {
-  "name": "babydoge-weekly-backend",
+  "name": "babydoge-weekly-contest",
   "version": "1.0.0",
-  "description": "BABYDOGE Weekly Contest Backend",
+  "description": "BABYDOGE Weekly Contest App",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"
@@ -13,8 +13,8 @@
   "dependencies": {
     "cors": "^2.8.5",
     "express": "^4.21.2",
-    "pg": "^8.13.1",
     "helmet": "^8.1.0",
-    "express-rate-limit": "^7.5.0"
+    "express-rate-limit": "^7.5.0",
+    "pg": "^8.13.1"
   }
 }
