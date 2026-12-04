@@ -72,19 +72,20 @@ async function initDB() {
       updated_at TIMESTAMPTZ DEFAULT NOW()
     );
 
-    CREATE TABLE IF NOT EXISTS app_settings (
+    CREATE INDEX IF NOT EXISTS users_points_idx
+      ON app_users(weekly_points DESC);
+
+    CREATE TABLE IF NOT EXISTS babydoge_app_settings (
       key TEXT PRIMARY KEY,
       value TEXT NOT NULL
     );
 
-    CREATE INDEX IF NOT EXISTS users_points_idx
-      ON app_users(weekly_points DESC);
-
-    INSERT INTO app_settings(key,value)
-      VALUES ('days_left','7')
-      ON CONFLICT(key) DO NOTHING;
+    INSERT INTO babydoge_app_settings(key,value)
+    VALUES ('days_left','7')
+    ON CONFLICT(key) DO NOTHING;
   `);
 }
+
 
 async function auth(req,res,next) {
   const t = (req.headers.authorization || "").replace(/^Bearer\s+/i,"");
@@ -182,8 +183,8 @@ app.get("/api/me",auth,route(async(req,res)=>{
   );
 
   const s = await pool.query(
-    "SELECT value FROM app_settings WHERE key='days_left'"
-  );
+  "SELECT value FROM babydoge_app_settings WHERE key='days_left'"
+);
 
   res.json({
     user:{
@@ -480,10 +481,10 @@ app.post("/api/admin/settings/days-left",adminAuth,route(async(req,res)=>{
   }
 
   await pool.query(`
-    INSERT INTO app_settings(key,value)
-    VALUES('days_left',$1)
-    ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value
-  `,[String(days)]);
+  INSERT INTO babydoge_app_settings(key,value)
+  VALUES('days_left',$1)
+  ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value
+`,[String(days)]);
 
   res.json({success:true});
 }));
