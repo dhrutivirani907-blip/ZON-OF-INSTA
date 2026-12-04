@@ -61,6 +61,7 @@ async function initDB() {
       started_at TIMESTAMPTZ DEFAULT NOW()
     );
 
+
     CREATE TABLE IF NOT EXISTS app_withdrawals (
       id BIGSERIAL PRIMARY KEY,
       user_id BIGINT REFERENCES app_users(id),
@@ -200,70 +201,52 @@ app.get("/api/me",auth,route(async(req,res)=>{
 }));
 
 app.post("/api/ad/start",auth,route(async(req,res)=>{
+  // Use the same ad_sessions table created by initDB and used by this app.
   const id = crypto.randomUUID();
-
   await pool.query(
-    "INSERT INTO ad_sessions(id,user_id) VALUES($1,$2)",
+    "INSERT INTO ad_sessions(id,user_id,started_at) VALUES($1,$2,NOW())",
     [id,req.user.id]
   );
-
-  res.json({
-    sessionId:id,
-    url:AD_DIRECT_LINK
-  });
+  res.json({success:true,sessionId:id,minWatchSeconds:15});
 }));
 
 app.post("/api/ad/complete",auth,route(async(req,res)=>{
   const id = String(req.body.sessionId || "");
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) {
+    return res.status(400).json({error:"Invalid ad session. Please watch the ad again."});
+  }
   const client = await pool.connect();
-
   try {
     await client.query("BEGIN");
-
-    const s = await client.query(`
-      SELECT id,
-      EXTRACT(EPOCH FROM (NOW()-started_at))*1000 AS elapsed
+    const session = await client.query(`
+      SELECT id, EXTRACT(EPOCH FROM (NOW()-started_at))*1000 AS elapsed
       FROM ad_sessions
       WHERE id=$1 AND user_id=$2
       FOR UPDATE
     `,[id,req.user.id]);
 
-    if (!s.rowCount) {
+    if (!session.rowCount) {
       await client.query("ROLLBACK");
-      return res.status(400).json({error:"Invalid or already used ad session"});
+      return res.status(400).json({error:"Ad session expired or already used. Please watch again."});
     }
-
-    if (Number(s.rows[0].elapsed) < AD_MIN_MS) {
+    if (Number(session.rows[0].elapsed) < AD_MIN_MS) {
       await client.query("DELETE FROM ad_sessions WHERE id=$1",[id]);
       await client.query("COMMIT");
-
-      return res.status(400).json({
-        error:"Watch ads for at least 15 seconds. No point added."
-      });
+      return res.status(400).json({error:"Watch ads for at least 15 seconds. No point added."});
     }
 
     await client.query(`
       UPDATE app_users
-      SET weekly_points=weekly_points+1,
-          weekly_ads=weekly_ads+1
+      SET weekly_points=weekly_points+1, weekly_ads=weekly_ads+1
       WHERE id=$1
     `,[req.user.id]);
-
     await client.query("DELETE FROM ad_sessions WHERE id=$1",[id]);
-
-    const u = await client.query(
+    const user = await client.query(
       "SELECT balance,weekly_points,weekly_ads FROM app_users WHERE id=$1",
       [req.user.id]
     );
-
     await client.query("COMMIT");
-
-    res.json({
-      success:true,
-      message:"+1 point added!",
-      user:u.rows[0]
-    });
-
+    res.json({success:true,message:"+1 point added!",user:user.rows[0]});
   } catch(e) {
     await client.query("ROLLBACK");
     throw e;
@@ -498,11 +481,18 @@ app.post("/api/admin/leaderboard/reset",adminAuth,route(async(req,res)=>{
 }));
 
 app.use((err,req,res,next)=>{
-  console.error(err);
-  res.status(500).json({error:"Internal server error"});
+  console.error("API_ERROR", {
+    method:req.method,
+    path:req.originalUrl,
+    code:err.code || "UNKNOWN",
+    message:err.message,
+    detail:err.detail || null
+  });
+  res.status(500).json({error:"Server could not process this request. Please try again."});
 });
 
-initDB().then(()=>{
+initDB().then(async()=>{
+  await pool.query("SELECT 1");
   app.listen(PORT,()=>{
     console.log("BABYDOGE Weekly Contest running on "+PORT);
   });
