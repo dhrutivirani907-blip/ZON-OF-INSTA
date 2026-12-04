@@ -163,35 +163,35 @@ label{font-size:10px;color:#bcaecc;font-weight:800}
   </div>
 
   <div class="row" style="margin-top:12px;display:flex;justify-content:space-between;align-items:center">
-   <span class="small">BEP-20 REWARDS</span>
+   <span class="small">BABYDOGE REWARDS (BEP-20)</span>
    <button class="secondary" onclick="page('withdraw')">WITHDRAW</button>
   </div>
  </div>
 
  <div class="stats">
   <div class="card stat">
-   <div class="small">TOTAL WEEKLY POINTS</div>
+   <div class="small">WEEKLY POINTS</div>
    <strong id="points">0</strong>
   </div>
 
   <div class="card stat">
-   <div class="small">ADS COMPLETED</div>
+   <div class="small">ADS WATCHED</div>
    <strong id="ads">0 / 400</strong>
   </div>
  </div>
 
  <div class="card">
   <button class="primary" id="watch" onclick="watchAd()">
-   â–¶ WATCH ADS Â· +1 POINT
+   â–¶ WATCH ADS Â· EARN 1 POINT
   </button>
   <div class="small" style="text-align:center;margin-top:8px">
-   MINIMUM WATCH TIME: 15 SECONDS
+   MINIMUM AD WATCH TIME: 15 SECONDS
   </div>
  </div>
 
  <div class="card">
   <div style="display:flex;justify-content:space-between;align-items:center">
-   <b style="font-size:13px">CONTEST QUALIFICATION</b>
+   <b style="font-size:13px">WEEKLY CONTEST QUALIFICATION</b>
    <span class="small" id="progressText">0 / 400 ADS</span>
   </div>
 
@@ -200,9 +200,9 @@ label{font-size:10px;color:#bcaecc;font-weight:800}
   </div>
 
   <div class="notice">
-   Complete <b>400 ads before the week ends</b> to qualify. Ã°Å¸Ââ€ <br>
+   Complete <b>400 ads before the week ends</b> to qualify.<br>
    Maintain your position on the <b>Leaderboard</b> to stay eligible.<br>
-   Ã°Å¸Å½Â <b>Rewards are given only to qualified users.</b>
+   <b>Rewards are given only to qualified users.</b>
   </div>
  </div>
 
@@ -215,26 +215,26 @@ label{font-size:10px;color:#bcaecc;font-weight:800}
 <section id="leaderboard" class="page">
 
  <div class="hero">
-  <div class="days" id="days">7 DAY LEFT</div>
-  <div class="small">TIME REMAINING</div>
+  <div class="days" id="days">7 DAYS LEFT</div>
+  <div class="small">TIME LEFT THIS WEEK</div>
  </div>
 
  <div class="hero">
-  <div class="small">WEEKLY CONTEST Ã‚Â· TOTAL PRIZE POOL</div>
+  <div class="small">WEEKLY CONTEST Â· TOTAL PRIZE POOL</div>
   <div class="pool">2,250,000,000 BABYDOGE</div>
   <div class="prize-breakdown">
    <div class="prize-item">
-    <div class="prize-place">Ã°Å¸Â¥â€¡ 1ST PLACE</div>
+    <div class="prize-place">1ST PLACE</div>
     <div class="prize-value">1,000,000,000</div>
     <div class="prize-unit">BABYDOGE</div>
    </div>
    <div class="prize-item">
-    <div class="prize-place">Ã°Å¸Â¥Ë† 2ND PLACE</div>
+    <div class="prize-place">2ND PLACE</div>
     <div class="prize-value">750,000,000</div>
     <div class="prize-unit">BABYDOGE</div>
    </div>
    <div class="prize-item">
-    <div class="prize-place">Ã°Å¸Â¥â€° 3RD PLACE</div>
+    <div class="prize-place">3RD PLACE</div>
     <div class="prize-value">500,000,000</div>
     <div class="prize-unit">BABYDOGE</div>
    </div>
@@ -265,7 +265,7 @@ label{font-size:10px;color:#bcaecc;font-weight:800}
   </div>
 
   <div class="small" style="margin-top:8px">
-   LIVE UPDATE EVERY 10 SECONDS
+   LEADERBOARD UPDATES EVERY 10 SECONDS
   </div>
  </div>
 </section>
@@ -273,7 +273,7 @@ label{font-size:10px;color:#bcaecc;font-weight:800}
 <!-- WITHDRAW PAGE -->
 <section id="withdraw" class="page">
  <div class="card">
-  <b>BABYDOGE WITHDRAWAL</b>
+  <b>WITHDRAW BABYDOGE</b>
   <div class="small" style="margin-top:6px">
    MINIMUM: 75,000,000 BABYDOGE
   </div>
@@ -290,7 +290,7 @@ label{font-size:10px;color:#bcaecc;font-weight:800}
  </div>
 
  <div class="card">
-  <b>YOUR REQUESTS</b>
+  <b>YOUR WITHDRAWAL REQUESTS</b>
   <div id="myRequests"></div>
  </div>
 </section>
@@ -324,7 +324,7 @@ label{font-size:10px;color:#bcaecc;font-weight:800}
      <b id="totalAds">0</b>
     </div>
     <div>
-     <div class="small">TOTAL BALANCES</div>
+     <div class="small">TOTAL BABYDOGE BALANCE</div>
      <b id="totalBalances">0</b>
     </div>
     <div>
@@ -341,7 +341,7 @@ label{font-size:10px;color:#bcaecc;font-weight:800}
   </div>
 
   <div id="admin-users" class="adminsection active card">
-   <b>ADD USER BALANCE</b>
+   <b>ADD BABYDOGE TO USER BALANCE</b>
    <input id="searchUser" placeholder="Search user ID">
    <button class="secondary" onclick="loadUsers()">SEARCH</button>
    <div id="userList"></div>
@@ -361,7 +361,7 @@ label{font-size:10px;color:#bcaecc;font-weight:800}
   </div>
 
   <div id="admin-settings" class="adminsection card">
-   <b>UPDATE DAYS LEFT</b>
+   <b>UPDATE DAYS REMAINING</b>
    <input id="daysInput" type="number" min="0" max="7" value="7">
    <button class="primary" onclick="saveDays()">UPDATE</button>
 
@@ -386,8 +386,8 @@ label{font-size:10px;color:#bcaecc;font-weight:800}
 <!-- BOTTOM NAVIGATION -->
 <nav class="nav">
  <button class="active" onclick="page('home')"><b>âŒ‚</b>HOME</button>
- <button onclick="page('leaderboard')"><b>ðŸ†</b>RANK</button>
- <button onclick="page('withdraw')"><b>â‡§</b>WITHDRAW</button>
+ <button onclick="page('leaderboard')"><b>ðŸ†</b>LEADERBOARD</button>
+ <button onclick="page('withdraw')"><b>â‡©</b>WITHDRAW</button>
  <button onclick="page('profile')"><b>â—</b>PROFILE</button>
 </nav>
 
@@ -519,7 +519,7 @@ async function watchAd(){
   window.open(d.url,"_blank");
 
   $("watch").disabled=true;
-  $("watch").textContent="AD OPENED Ã‚Â· RETURN AFTER 15 SEC";
+  $("watch").textContent="AD OPENED Â· RETURN AFTER 15 SECONDS";
 
   popup(
    "Watch advertisement",
@@ -554,7 +554,7 @@ async function completeAd(){
  }finally{
   adBusy=false;
   $("watch").disabled=false;
-  $("watch").textContent="â–¶ WATCH ADS Â· +1 POINT";
+  $("watch").textContent="â–¶ WATCH ADS Â· EARN 1 POINT";
  }
 }
 
@@ -690,7 +690,7 @@ async function loadUsers(){
      </button>
     </div>
     <div class="small">
-     Balance ${fmt(u.balance)} Ã‚Â· Points ${fmt(u.weekly_points)} Ã‚Â· Ads ${fmt(u.weekly_ads)}
+     Balance ${fmt(u.balance)} Â· Points ${fmt(u.weekly_points)} Â· Ads ${fmt(u.weekly_ads)}
     </div>
    </div>
   `).join("")||"No users found";
@@ -730,7 +730,7 @@ async function loadRequests(){
   $("adminRequests").innerHTML=d.withdrawals.map(w=>`
    <div class="request">
     <div style="display:flex;justify-content:space-between">
-     <b>#${w.id} Ã‚Â· ${esc(w.user_code)}</b>
+     <b>Request #${w.id} Â· ${esc(w.user_code)}</b>
      <span class="status ${w.status}">${esc(w.status)}</span>
     </div>
 
