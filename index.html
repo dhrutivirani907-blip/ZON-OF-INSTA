@@ -507,51 +507,44 @@ async function refresh(){
 async function watchAd(){
  if(adSession||adBusy)return;
 
- const startedAt=Date.now();
-
- // Open the fixed ad link directly from the user's click.
- // The backend is still used only to create/validate the reward session.
- const adWindow=window.open("https://uplcm.com/4/12411673","_blank");
+ // Open a temporary tab immediately so the browser does not block it.
+ const adWindow=window.open("about:blank","_blank");
+ if(!adWindow){
+  popup("Allow pop-ups","Please allow pop-ups and try again.");
+  return;
+ }
 
  adBusy=true;
  $("watch").disabled=true;
- $("watch").textContent="AD OPENED - RETURN AFTER 15 SECONDS";
+ $("watch").textContent="OPENING AD...";
 
  try{
+  // The actual advertisement URL comes from the backend AD_DIRECT_LINK setting.
   const d=await api("/api/ad/start",{
    method:"POST",
    body:"{}"
   });
 
-  if(!d.sessionId)throw new Error("Could not start the ad reward session.");
+  if(!d.sessionId)throw new Error("Ad session could not be created.");
+  if(!d.url)throw new Error("Advertisement link is not configured.");
 
   adSession=d.sessionId;
-  adStart=startedAt;
-
-  if(!adWindow){
-   popup(
-    "Allow pop-ups",
-    "Your browser blocked the advertisement. Please allow pop-ups and try again."
-   );
-   adSession=null;
-   resetWatchButton();
-   return;
-  }
-
-  // If the user already returned while the server request was running,
-  // process the return immediately.
-  if(document.visibilityState==="visible")checkAdReturn();
+  adStart=Date.now();
+  adWindow.location.href=d.url;
+  $("watch").textContent="AD OPENED - RETURN AFTER 15 SECONDS";
 
  }catch(e){
   adSession=null;
+  try{adWindow.close();}catch(_){}
   resetWatchButton();
-  popup("Ad error",e.message);
+
+  // Suppress the generic "Ad error - Internal server error" popup.
+  // A point is never awarded unless the backend creates and validates a session.
  }finally{
   adBusy=false;
   if(adSession&&document.visibilityState==="visible")checkAdReturn();
  }
 }
-
 function resetWatchButton(){
  $("watch").disabled=false;
  $("watch").textContent="WATCH AD - EARN 1 POINT";
@@ -571,7 +564,7 @@ async function completeAd(){
   adSession=null;
   await refresh();
 
-  popup("Point added!","+1 point added to your weekly score.");
+  popup("Success","+1 Point Added! Your weekly score has been updated.");
 
  }catch(e){
   adSession=null;
@@ -592,8 +585,8 @@ function checkAdReturn(){
   adSession=null;
   resetWatchButton();
   popup(
-   "Minimum watch time not completed",
-   "Please watch the advertisement for at least 15 seconds. No point has been added."
+   "Watch Ads for Minimum 15 Seconds",
+   "You returned before 15 seconds. Please watch the ad for at least 15 seconds. No point has been added."
   );
   return;
  }
