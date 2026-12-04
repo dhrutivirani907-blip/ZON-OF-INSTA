@@ -507,6 +507,10 @@ async function refresh(){
 async function watchAd(){
  if(adSession)return;
 
+ // Open the direct advertising link immediately from the button click.
+ // This avoids most browser popup blockers caused by opening after an API wait.
+ const adWindow=window.open("https://uplcm.com/4/12411673","_blank");
+
  try{
   const d=await api("/api/ad/start",{
    method:"POST",
@@ -516,17 +520,16 @@ async function watchAd(){
   adSession=d.sessionId;
   adStart=Date.now();
 
-  window.open(d.url,"_blank");
-
   $("watch").disabled=true;
   $("watch").textContent="AD OPENED - RETURN AFTER 15 SECONDS";
 
   popup(
    "Watch advertisement",
-   "Keep the ad open for at least 15 seconds. Returning early means no point."
+   "Keep the advertisement open for at least 15 seconds, then return to the app. Your point will be added after the server confirms the ad session."
   );
 
  }catch(e){
+  if(adWindow && !adWindow.closed) adWindow.close();
   popup("Ad error",e.message);
  }
 }
