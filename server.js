@@ -98,6 +98,7 @@ async function initDb(){
  address TEXT NOT NULL,amount BIGINT NOT NULL CHECK(amount>=${MIN_WITHDRAW}),
  status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','completed','rejected')),
  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
+ await pool.query("ALTER TABLE withdrawals ADD COLUMN IF NOT EXISTS account_id BIGINT REFERENCES job_accounts(id) ON DELETE CASCADE");
  await pool.query("ALTER TABLE withdrawals ADD COLUMN IF NOT EXISTS address TEXT");
  await pool.query("ALTER TABLE withdrawals ADD COLUMN IF NOT EXISTS amount BIGINT");
  await pool.query("ALTER TABLE withdrawals ADD COLUMN IF NOT EXISTS status VARCHAR(20) DEFAULT 'pending'");
